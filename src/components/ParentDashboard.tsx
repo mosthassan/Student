@@ -71,7 +71,7 @@ async function compressImageFile(file: File): Promise<LocalImageItem> {
       const img = new Image();
       img.onerror = () => reject(new Error('ملف الصورة غير صالح.'));
       img.onload = () => {
-        const maxDim = 1400;
+        const maxDim = 1200;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           const ratio = Math.min(maxDim / width, maxDim / height);
@@ -89,7 +89,7 @@ async function compressImageFile(file: File): Promise<LocalImageItem> {
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.76);
         const base64 = dataUrl.split(',')[1] || '';
         resolve({
           id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -223,9 +223,26 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         }),
       });
 
-      const payload = await response.json();
-      if (!response.ok) {
-        setGenError(payload.error || 'حدث خطأ أثناء إنشاء الدرس. يرجى المحاولة مرة أخرى.');
+      const rawResponseText = await response.text();
+      let payload: { error?: string; detail?: string; lesson?: Lesson } = {};
+      try {
+        payload = rawResponseText ? JSON.parse(rawResponseText) : {};
+      } catch {
+        if (response.status === 404) {
+          setGenError('نقطة الخادم /api/generate-lesson غير مفعّلة على الاستضافة. أعد رفع التحديث الأخير على Vercel.');
+          return;
+        }
+        if (response.status === 504 || response.status === 408) {
+          setGenError('استغرق توليد الدرس وقتاً أطول من المهلة. جرّب تقليل عدد المحطات إلى محطة واحدة أو اختصار النص.');
+          return;
+        }
+        setGenError(`رد غير متوقع من الخادم (رمز ${response.status}). يرجى إعادة المحاولة بعد قليل.`);
+        return;
+      }
+
+      if (!response.ok || !payload.lesson) {
+        const msg = payload.error || 'حدث خطأ أثناء إنشاء الدرس. يرجى المحاولة مرة أخرى.';
+        setGenError(payload.detail ? `${msg} (${payload.detail})` : msg);
         return;
       }
 

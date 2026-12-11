@@ -26,7 +26,11 @@ import { getQuestionAnswerSummary } from './data/demoData';
 import { loadInitialStateSync, persistState, readFromIndexedDB } from './lib/storage';
 import { playRewardSound, playTapSound, stopSpeaking } from './lib/audio';
 import { AvatarImage } from './components/AvatarImage';
-import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
+import {
+  OfflineBanner,
+  PWAFirstVisitPrompt,
+  PWAInstallButton,
+} from './components/PWAInstallButton';
 import { ProfileSelector } from './components/ProfileSelector';
 import { ChildHome } from './components/ChildHome';
 import { LessonMap } from './components/LessonMap';
@@ -345,6 +349,7 @@ export default function App() {
           onAddChild={handleAddChild}
           onOpenParent={() => setView('parent')}
         />
+        <PWAFirstVisitPrompt />
       </>
     );
   }
@@ -648,6 +653,8 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      <PWAFirstVisitPrompt />
     </div>
   );
 }
