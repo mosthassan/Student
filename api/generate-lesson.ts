@@ -146,8 +146,10 @@ const LESSON_RESPONSE_SCHEMA = {
 function getApiKey(): string | null {
   const raw =
     process.env.GEMINI_API_KEY ||
+    process.env.VERTEX_API_KEY ||
     process.env.GOOGLE_API_KEY ||
     process.env.API_KEY ||
+    process.env.VITE_GEMINI_API_KEY ||
     '';
   const trimmed = raw.trim();
   if (!trimmed || trimmed === 'MY_GEMINI_API_KEY') {
@@ -156,10 +158,12 @@ function getApiKey(): string | null {
   return trimmed;
 }
 
-function getAiClient(): GoogleGenAI | null {
+function getAiClient(): { ai: GoogleGenAI; isVertexExpress: boolean } | null {
   const apiKey = getApiKey();
   if (!apiKey) return null;
-  return new GoogleGenAI({
+  const isVertexExpress = apiKey.startsWith('AQ.');
+  const ai = new GoogleGenAI({
+    ...(isVertexExpress ? { vertexai: true } : {}),
     apiKey,
     httpOptions: {
       headers: {
@@ -167,6 +171,7 @@ function getAiClient(): GoogleGenAI | null {
       },
     },
   });
+  return { ai, isVertexExpress };
 }
 
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
@@ -231,14 +236,15 @@ export async function handleGenerateLesson(
       return;
     }
 
-    const ai = getAiClient();
-    if (!ai) {
+    const clientInfo = getAiClient();
+    if (!clientInfo) {
       res.status(503).json({
         error:
           'مفتاح GEMINI_API_KEY غير موجود في متغيرات البيئة على الخادم. أضف المتغير باسم GEMINI_API_KEY في Vercel ثم أعد النشر (Redeploy).',
       });
       return;
     }
+    const { ai, isVertexExpress } = clientInfo;
 
     const gradeStyle =
       grade <= 3
@@ -294,11 +300,12 @@ export async function handleGenerateLesson(
 
     parts.push({ text: userPrompt });
 
-    const preferredModel = (process.env.GEMINI_MODEL || '').trim() || 'gemini-4-hydrogen';
-    const candidateModels =
-      preferredModel === 'gemini-3.5-flash-lite'
-        ? ['gemini-3.5-flash-lite']
-        : [preferredModel, 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+    const preferredModel = (process.env.GEMINI_MODEL || '').trim();
+    const candidateModels = preferredModel
+      ? [preferredModel]
+      : isVertexExpress
+        ? ['gemini-2.5-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']
+        : ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
 
     let response;
     let lastModelError: unknown;
@@ -321,12 +328,13 @@ export async function handleGenerateLesson(
         lastModelError = err;
         const status = (err as { status?: number })?.status;
         const msg = String((err as { message?: string })?.message || '');
-        const isModelNotFound =
+        const isModelUnavailable =
           status === 404 ||
           msg.includes('NOT_FOUND') ||
           msg.includes('is not found') ||
-          msg.includes('not supported');
-        if (!isModelNotFound) {
+          msg.includes('not supported') ||
+          msg.includes('Publisher Model');
+        if (!isModelUnavailable) {
           throw err;
         }
       }
