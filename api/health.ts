@@ -14,8 +14,8 @@ export default function handler(_req: ApiRequestLike, res: ApiResponseLike): voi
   const keyMode = !hasApiKey
     ? 'missing'
     : key.startsWith('AQ.')
-      ? 'vertex_express'
-      : 'gemini_studio';
+      ? 'ai_studio_auth_key'
+      : 'ai_studio_legacy_key';
 
   res.status(200).json({ ok: true, hasApiKey, keyMode });
 }

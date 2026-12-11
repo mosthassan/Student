@@ -158,12 +158,9 @@ function getApiKey(): string | null {
   return trimmed;
 }
 
-function getAiClient(): { ai: GoogleGenAI; isVertexExpress: boolean } | null {
-  const apiKey = getApiKey();
-  if (!apiKey) return null;
-  const isVertexExpress = apiKey.startsWith('AQ.');
-  const ai = new GoogleGenAI({
-    ...(isVertexExpress ? { vertexai: true } : {}),
+function createAiClient(apiKey: string, vertexai = false): GoogleGenAI {
+  return new GoogleGenAI({
+    ...(vertexai ? { vertexai: true } : {}),
     apiKey,
     httpOptions: {
       headers: {
@@ -171,7 +168,6 @@ function getAiClient(): { ai: GoogleGenAI; isVertexExpress: boolean } | null {
       },
     },
   });
-  return { ai, isVertexExpress };
 }
 
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
@@ -236,15 +232,14 @@ export async function handleGenerateLesson(
       return;
     }
 
-    const clientInfo = getAiClient();
-    if (!clientInfo) {
+    const apiKey = getApiKey();
+    if (!apiKey) {
       res.status(503).json({
         error:
           'مفتاح GEMINI_API_KEY غير موجود في متغيرات البيئة على الخادم. أضف المتغير باسم GEMINI_API_KEY في Vercel ثم أعد النشر (Redeploy).',
       });
       return;
     }
-    const { ai, isVertexExpress } = clientInfo;
 
     const gradeStyle =
       grade <= 3
@@ -303,45 +298,60 @@ export async function handleGenerateLesson(
     const preferredModel = (process.env.GEMINI_MODEL || '').trim();
     const candidateModels = preferredModel
       ? [preferredModel]
-      : isVertexExpress
-        ? ['gemini-2.5-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']
-        : ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+      : ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
 
-    let response;
-    let lastModelError: unknown;
-
-    for (const modelName of candidateModels) {
-      try {
-        response = await withRetry(() =>
-          ai.models.generateContent({
-            model: modelName,
-            contents: { parts },
-            config: {
-              systemInstruction,
-              responseMimeType: 'application/json',
-              responseSchema: LESSON_RESPONSE_SCHEMA,
-            },
-          }),
-        );
-        break;
-      } catch (err: unknown) {
-        lastModelError = err;
-        const status = (err as { status?: number })?.status;
-        const msg = String((err as { message?: string })?.message || '');
-        const isModelUnavailable =
-          status === 404 ||
-          msg.includes('NOT_FOUND') ||
-          msg.includes('is not found') ||
-          msg.includes('not supported') ||
-          msg.includes('Publisher Model');
-        if (!isModelUnavailable) {
-          throw err;
+    const runWithClient = async (client: GoogleGenAI) => {
+      let lastErr: unknown;
+      for (const modelName of candidateModels) {
+        try {
+          return await withRetry(() =>
+            client.models.generateContent({
+              model: modelName,
+              contents: { parts },
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                responseSchema: LESSON_RESPONSE_SCHEMA,
+              },
+            }),
+          );
+        } catch (err: unknown) {
+          lastErr = err;
+          const status = (err as { status?: number })?.status;
+          const msg = String((err as { message?: string })?.message || '');
+          const isModelUnavailable =
+            status === 404 ||
+            msg.includes('NOT_FOUND') ||
+            msg.includes('is not found') ||
+            msg.includes('not supported') ||
+            msg.includes('Publisher Model');
+          if (!isModelUnavailable) {
+            throw err;
+          }
         }
       }
-    }
+      throw lastErr || new Error('تعذر الوصول إلى نموذج Gemini.');
+    };
 
-    if (!response) {
-      throw lastModelError || new Error('تعذر الوصول إلى نموذج Gemini.');
+    let response;
+    try {
+      // Standard Gemini Developer API supports both AIza... and newer AI Studio AQ.* auth keys
+      const primaryClient = createAiClient(apiKey, false);
+      response = await runWithClient(primaryClient);
+    } catch (primaryErr: unknown) {
+      const pStatus = (primaryErr as { status?: number })?.status;
+      const pMsg = String((primaryErr as { message?: string })?.message || '');
+      const shouldTryVertex =
+        apiKey.startsWith('AQ.') &&
+        (pStatus === 400 || pStatus === 401 || pStatus === 403 || pMsg.includes('API key'));
+
+      if (!shouldTryVertex) {
+        throw primaryErr;
+      }
+
+      // Only fall back to Vertex Express if the standard Gemini API rejected the AQ.* key
+      const vertexClient = createAiClient(apiKey, true);
+      response = await runWithClient(vertexClient);
     }
 
     const rawText = (response.text ?? '').trim();
