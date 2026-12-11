@@ -1,0 +1,6 @@
+{
+  "name": "شاطر — رحلة مراجعة الامتحانات",
+  "description": "تطبيق مراجعة تفاعلي للأطفال من الصف الثاني حتى الخامس الابتدائي لتحويل الدروس إلى مهام قصيرة ممتعة وتثبيت المعلومات بذكاء.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
