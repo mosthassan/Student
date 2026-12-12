@@ -243,7 +243,7 @@ export async function generateLessonSmart(
     }
 
     throw new AiGenerationError(
-      'لقراءة الصور بالذكاء الاصطناعي يلزم إدخال مفتاح Gemini API المجاني في صندوق «إعداد مفتاح Gemini API» أعلاه.',
+      'لم يفعّل مدير الموقع خدمة قراءة الصور بالذكاء الاصطناعي بعد. يمكنك لصق نص الدرس مباشرة للتوليد الفوري.',
       'MISSING_API_KEY',
     );
   }
@@ -332,7 +332,7 @@ export async function generateLessonSmart(
       };
     }
     throw new AiGenerationError(
-      'تأخر الخادم في الاستجابة. أضف مفتاح Gemini API في الصندوق أعلاه للتوليد المباشر فائق السرعة عبر المتصفح.',
+      'تأخر الخادم في قراءة الصورة. جرّب رفع صورة واحدة أوضح أو لصق نص الدرس مباشرة.',
       'TIMEOUT',
     );
   } finally {

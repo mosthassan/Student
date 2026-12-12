@@ -137,4 +137,5 @@ export type AppView =
   | 'quiz'
   | 'fixation_quiz'
   | 'rewards'
-  | 'parent';
+  | 'parent'
+  | 'admin';

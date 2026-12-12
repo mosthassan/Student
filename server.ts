@@ -2,7 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getServerApiKey, handleGenerateLesson } from './api/generate-lesson.ts';
+import { getGlobalAiConfig } from './api/_globalConfig.ts';
+import { handleAdminConfig } from './api/admin-config.ts';
+import { handleGenerateLesson } from './api/generate-lesson.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -10,15 +12,18 @@ const __dirname = path.dirname(__filename);
 const app = express();
 app.use(express.json({ limit: '16mb' }));
 
-app.get('/api/health', (_req, res) => {
-  const key = getServerApiKey() || '';
-  const hasApiKey = Boolean(key);
-  const keyMode = !hasApiKey
-    ? 'missing'
-    : key.startsWith('AQ.')
-      ? 'ai_studio_auth_key'
-      : 'ai_studio_legacy_key';
-  res.json({ ok: true, hasApiKey, keyMode });
+app.get('/api/health', async (_req, res) => {
+  const cfg = await getGlobalAiConfig();
+  res.json({
+    ok: true,
+    hasApiKey: Boolean(cfg.apiKey),
+    source: cfg.source,
+    preferredModel: cfg.preferredModel || 'gemini-2.5-flash',
+  });
+});
+
+app.post('/api/admin-config', async (req, res) => {
+  await handleAdminConfig(req, res);
 });
 
 app.post('/api/generate-lesson', async (req, res) => {

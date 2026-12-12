@@ -37,12 +37,20 @@ import { LessonMap } from './components/LessonMap';
 import { QuizEngine, type QuizQuestionItem } from './components/QuizEngine';
 import { RewardsStore } from './components/RewardsStore';
 import { ParentDashboard } from './components/ParentDashboard';
+import { AdminDashboard } from './components/AdminDashboard';
 
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadInitialStateSync());
-  const [view, setView] = useState<AppView>(() =>
-    loadInitialStateSync().activeChildId ? 'child_home' : 'profiles',
-  );
+  const [view, setView] = useState<AppView>(() => {
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname.toLowerCase();
+      const params = new URLSearchParams(window.location.search);
+      if (path === '/admin' || params.get('admin') === '1' || window.location.hash === '#admin') {
+        return 'admin';
+      }
+    }
+    return loadInitialStateSync().activeChildId ? 'child_home' : 'profiles';
+  });
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
 
@@ -286,6 +294,20 @@ export default function App() {
     }
   }, [view, activeChild, state.lessons]);
 
+  // Site Owner Global Admin Panel (/admin)
+  if (view === 'admin') {
+    return (
+      <AdminDashboard
+        onExit={() => {
+          if (typeof window !== 'undefined' && window.location.pathname === '/admin') {
+            window.history.replaceState({}, '', '/');
+          }
+          setView(activeChild ? 'child_home' : 'profiles');
+        }}
+      />
+    );
+  }
+
   // Parent Dashboard View
   if (view === 'parent') {
     return (
@@ -294,6 +316,7 @@ export default function App() {
         <ParentDashboard
           state={state}
           onExit={() => setView(activeChild ? 'child_home' : 'profiles')}
+          onOpenAdmin={() => setView('admin')}
           onAddLesson={(lesson) =>
             setState((prev) => ({ ...prev, lessons: [lesson, ...prev.lessons] }))
           }

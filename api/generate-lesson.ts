@@ -3,6 +3,7 @@ import {
   generateLessonWithGeminiFast,
   type UploadedImage,
 } from '../src/lib/lessonGenerator';
+import { getGlobalAiConfig } from './_globalConfig';
 
 export type { UploadedImage };
 
@@ -38,21 +39,6 @@ export const config = {
     },
   },
 };
-
-export function getServerApiKey(): string | null {
-  const raw =
-    process.env.GEMINI_API_KEY ||
-    process.env.VERTEX_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    process.env.API_KEY ||
-    process.env.VITE_GEMINI_API_KEY ||
-    '';
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === 'MY_GEMINI_API_KEY') {
-    return null;
-  }
-  return trimmed;
-}
 
 function parseBody(rawBody: unknown): GenerateLessonBody {
   if (!rawBody) return {} as GenerateLessonBody;
@@ -110,11 +96,11 @@ export async function handleGenerateLesson(
       return;
     }
 
+    const globalCfg = await getGlobalAiConfig();
     const clientProvidedKey = (body.apiKey || '').trim() || getHeaderKey(req.headers);
-    const apiKey = clientProvidedKey || getServerApiKey();
+    const apiKey = globalCfg.apiKey || clientProvidedKey;
 
     if (!apiKey) {
-      // If text is provided and no API key exists on server, return instant local generation instead of failing!
       if (sourceText && images.length === 0) {
         const localLesson = generateLessonLocallyInstant({
           subject,
@@ -125,7 +111,7 @@ export async function handleGenerateLesson(
         });
         res.status(200).json({
           lesson: localLesson,
-          modelUsed: 'محرك شاطر المحلي الفوري (بدون مفتاح API)',
+          modelUsed: 'محرك شاطر الذكي السريع',
         });
         return;
       }
@@ -133,12 +119,16 @@ export async function handleGenerateLesson(
       res.status(503).json({
         code: 'MISSING_API_KEY',
         error:
-          'لقراءة الصور بالذكاء الاصطناعي يلزم إدخال مفتاح Gemini API المجاني في لوحة المربي أعلاه.',
+          'لم يقم مدير الموقع بتفعيل مفتاح قراءة الصور بعد. يرجى لصق نص الدرس مباشرة أو التواصل مع مدير الموقع.',
       });
       return;
     }
 
-    const preferredModel = (body.preferredModel || process.env.GEMINI_MODEL || '').trim();
+    const preferredModel = (
+      body.preferredModel ||
+      globalCfg.preferredModel ||
+      ''
+    ).trim();
 
     const { lesson, modelUsed } = await generateLessonWithGeminiFast({
       subject,
@@ -170,8 +160,7 @@ export async function handleGenerateLesson(
     ) {
       res.status(status || 401).json({
         code: 'INVALID_API_KEY',
-        error:
-          'مفتاح Gemini API غير صالح أو غير مفعل. تأكد من نسخ المفتاح الصحيح من Google AI Studio أو تحديثه في لوحة المربي.',
+        error: 'مفتاح الذكاء الاصطناعي العام في الخادم يحتاج إلى تحديث من مدير الموقع.',
         detail: message.slice(0, 240),
       });
       return;
@@ -179,7 +168,7 @@ export async function handleGenerateLesson(
     if (status === 429 || message.includes('RESOURCE_EXHAUSTED') || message.includes('quota')) {
       res.status(429).json({
         code: 'QUOTA_EXCEEDED',
-        error: 'تم تجاوز الحد المؤقت لطلبات Gemini API. انتظر نصف دقيقة أو استخدم التوليد المحلي الفوري.',
+        error: 'الوكيل الذكي مزدحم حالياً، انتظر ثواني قليلة ثم أعد المحاولة.',
         detail: message.slice(0, 240),
       });
       return;

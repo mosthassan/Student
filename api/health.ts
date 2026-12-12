@@ -1,13 +1,14 @@
-import { getServerApiKey, type ApiRequestLike, type ApiResponseLike } from './generate-lesson';
+import { getGlobalAiConfig } from './_globalConfig';
+import type { ApiRequestLike, ApiResponseLike } from './generate-lesson';
 
-export default function handler(_req: ApiRequestLike, res: ApiResponseLike): void {
-  const key = getServerApiKey() || '';
-  const hasApiKey = Boolean(key);
-  const keyMode = !hasApiKey
-    ? 'missing'
-    : key.startsWith('AQ.')
-      ? 'ai_studio_auth_key'
-      : 'ai_studio_legacy_key';
+export default async function handler(_req: ApiRequestLike, res: ApiResponseLike): Promise<void> {
+  const cfg = await getGlobalAiConfig();
+  const hasApiKey = Boolean(cfg.apiKey);
 
-  res.status(200).json({ ok: true, hasApiKey, keyMode });
+  res.status(200).json({
+    ok: true,
+    hasApiKey,
+    source: cfg.source,
+    preferredModel: cfg.preferredModel || 'gemini-2.5-flash',
+  });
 }

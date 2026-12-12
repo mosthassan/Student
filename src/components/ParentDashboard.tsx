@@ -22,6 +22,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Sparkles,
   Star,
   Trash2,
@@ -73,6 +74,7 @@ interface ParentDashboardProps {
   onImportState: (imported: AppState) => void;
   onLaunchFixationForChild: (childId: string) => void;
   onStartLessonWithChild?: (lessonId: string, childId?: string) => void;
+  onOpenAdmin?: () => void;
 }
 
 type ParentTab = 'builder' | 'progress' | 'rewards' | 'settings';
@@ -185,6 +187,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   onImportState,
   onLaunchFixationForChild,
   onStartLessonWithChild,
+  onOpenAdmin,
 }) => {
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -267,11 +270,6 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         reachable: health.reachable,
         hasServerApiKey: health.hasServerApiKey,
       });
-      // Automatically expand the AI setup card if neither server nor local key is ready
-      const hasAnyClientKey = Boolean(getSavedParentApiKey() || getEnvClientApiKey());
-      if (!health.hasServerApiKey && !hasAnyClientKey) {
-        setShowAiConfigPanel(true);
-      }
     });
     return () => {
       active = false;
@@ -411,9 +409,6 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         if (err.code === 'ABORTED') {
           setGenError('');
           return;
-        }
-        if (err.code === 'MISSING_API_KEY' || err.code === 'INVALID_API_KEY') {
-          setShowAiConfigPanel(true);
         }
         setGenError(err.detail ? `${err.message} (${err.detail})` : err.message);
       } else {
@@ -646,128 +641,23 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   </h2>
                 </div>
 
-                {/* Live AI Connection Status Pill */}
-                <button
-                  type="button"
-                  onClick={() => setShowAiConfigPanel((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                    hasReadyAiKey
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
-                      : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
-                  }`}
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>
-                    {hasReadyAiKey
-                      ? localApiKey
-                        ? 'Gemini جاهز (مفتاح محلي)'
-                        : 'Gemini جاهز (مفتاح الخادم)'
-                      : 'إعداد مفتاح Gemini API'}
+                {serverAiStatus.checked && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold ${
+                      hasReadyAiKey
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-sky-50 text-sky-800 border border-sky-200'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{hasReadyAiKey ? 'الوكيل الذكي متصل وجاهز' : 'محرك التوليد السريع جاهز'}</span>
                   </span>
-                  {showAiConfigPanel ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                )}
               </div>
 
               <p className="text-sm text-slate-500 mb-5">
                 الصق نص الدرس أو أسئلة المراجعة، أو صوّر صفحة من الكتاب ليحوّلها الذكاء الاصطناعي فوراً إلى محطات تفاعلية ملتزمة 100% بالمنهج المرفق.
               </p>
-
-              {/* Collapsible Instant Gemini API Key & Model Selector */}
-              {showAiConfigPanel && (
-                <div className="mb-6 rounded-2xl border border-sky-200 bg-sky-50/70 p-4 sm:p-5 space-y-3.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-display text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
-                        <Cpu className="w-4 h-4 text-sky-700" />
-                        <span>إعداد اتصال الذكاء الاصطناعي (Gemini API)</span>
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                        {serverAiStatus.hasServerApiKey
-                          ? 'الخادم يحتوي على مفتاح جاهز، ويمكنك اختيارياً وضع مفتاحك الخاص للتوليد المباشر والأسرع.'
-                          : 'أدخل مفتاح Gemini API المجاني الخاص بك ليُحفظ بأمان على جهازك فقط ويعمل التوليد فوراً (حتى بدون إعدادات خادم أو Vercel).'}
-                      </p>
-                    </div>
-                    <a
-                      href="https://aistudio.google.com/apikey"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 hover:text-sky-900 underline shrink-0"
-                    >
-                      <span>احصل على مفتاح مجاني</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="sm:col-span-2">
-                      <label htmlFor="ai-api-key" className="block text-xs font-bold text-slate-700 mb-1">
-                        مفتاح Gemini API
-                      </label>
-                      <input
-                        id="ai-api-key"
-                        type="password"
-                        dir="ltr"
-                        value={apiKeyDraft}
-                        onChange={(e) => setApiKeyDraft(e.target.value)}
-                        placeholder="AIzaSy..."
-                        className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="ai-model-select" className="block text-xs font-bold text-slate-700 mb-1">
-                        النموذج المفضل
-                      </label>
-                      <select
-                        id="ai-model-select"
-                        value={preferredModel}
-                        onChange={(e) => setPreferredModel(e.target.value)}
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
-                      >
-                        <option value="">تلقائي ذكي (موصى به)</option>
-                        {DEFAULT_GEMINI_MODELS.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleSaveAiSettings}
-                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 transition-colors cursor-pointer"
-                      >
-                        حفظ إعدادات الذكاء الاصطناعي
-                      </button>
-                      {localApiKey && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setApiKeyDraft('');
-                            saveParentApiKey('');
-                            setLocalApiKey('');
-                          }}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
-                        >
-                          مسح المفتاح
-                        </button>
-                      )}
-                    </div>
-                    {aiKeySavedToast && (
-                      <span className="text-xs font-bold text-emerald-700">
-                        {aiKeySavedToast}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
 
               {/* Quick Sample Templates Bar for Instant Testing */}
               <div className="mb-5">
@@ -1002,18 +892,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     className="rounded-2xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 text-sm text-rose-900 font-medium"
                   >
                     <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <p>{genError}</p>
-                      {!showAiConfigPanel && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAiConfigPanel(true)}
-                          className="text-xs font-extrabold text-sky-700 underline cursor-pointer"
-                        >
-                          فتح إعدادات مفتاح Gemini API
-                        </button>
-                      )}
-                    </div>
+                    <p>{genError}</p>
                   </div>
                 )}
 
@@ -1682,50 +1561,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               </form>
             </section>
 
-            {/* AI Settings + PIN + Offline Backup */}
+            {/* PIN & Offline Backup + Discrete Site Admin Link */}
             <section className="lg:col-span-5 space-y-6">
-              {/* Gemini API Key Box in Settings too */}
-              <div className="rounded-3xl bg-white border border-slate-200 p-6 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <KeyRound className="w-5 h-5 text-sky-600" />
-                    <span>مفتاح الذكاء الاصطناعي (Gemini)</span>
-                  </h3>
-                  <a
-                    href="https://aistudio.google.com/apikey"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs font-bold text-sky-700 hover:underline inline-flex items-center gap-1"
-                  >
-                    <span>AI Studio</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  يُحفظ المفتاح محلياً على جهازك فقط ليضمن عمل توليد الدروس فوراً عبر الخادم أو المتصفح مباشرة.
-                </p>
-                <input
-                  type="password"
-                  dir="ltr"
-                  value={apiKeyDraft}
-                  onChange={(e) => setApiKeyDraft(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm font-mono"
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSaveAiSettings}
-                    className="min-h-[42px] px-4 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 cursor-pointer"
-                  >
-                    حفظ المفتاح
-                  </button>
-                  {aiKeySavedToast && (
-                    <span className="text-xs font-bold text-emerald-700">{aiKeySavedToast}</span>
-                  )}
-                </div>
-              </div>
-
               <div className="rounded-3xl bg-white border border-slate-200 p-6">
                 <h3 className="font-display text-lg font-bold text-slate-900 mb-1">
                   تغيير الرقم السري للوحة المربي
@@ -1804,6 +1641,27 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   <p className="text-xs font-bold text-sky-700 mt-2.5">{importMsg}</p>
                 )}
               </div>
+
+              {onOpenAdmin && (
+                <div className="rounded-3xl bg-slate-900 text-white p-6 flex items-center justify-between gap-4">
+                  <div>
+                    <h3 className="font-display text-base font-bold flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-sky-400" />
+                      <span>إدارة المنصة (خاص بمالك الموقع)</span>
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                      لإعداد أو تحديث مفتاح الوكيل الذكي العام لجميع مستخدمي الموقع.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenAdmin}
+                    className="min-h-[42px] px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    لوحة الأدمن
+                  </button>
+                </div>
+              )}
             </section>
           </div>
         )}
