@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { handleGenerateLesson } from './api/generate-lesson.ts';
+import { getServerApiKey, handleGenerateLesson } from './api/generate-lesson.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,10 +11,14 @@ const app = express();
 app.use(express.json({ limit: '16mb' }));
 
 app.get('/api/health', (_req, res) => {
-  const hasApiKey = Boolean(
-    (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY || '').trim(),
-  );
-  res.json({ ok: true, hasApiKey });
+  const key = getServerApiKey() || '';
+  const hasApiKey = Boolean(key);
+  const keyMode = !hasApiKey
+    ? 'missing'
+    : key.startsWith('AQ.')
+      ? 'ai_studio_auth_key'
+      : 'ai_studio_legacy_key';
+  res.json({ ok: true, hasApiKey, keyMode });
 });
 
 app.post('/api/generate-lesson', async (req, res) => {

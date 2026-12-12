@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -6,11 +6,19 @@ import {
   BookOpen,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
   Download,
+  ExternalLink,
+  Eye,
+  FileText,
   Gift,
   ImagePlus,
+  KeyRound,
   Loader2,
   Lock,
+  Play,
   Plus,
   RefreshCw,
   Settings,
@@ -20,6 +28,7 @@ import {
   Upload,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   AppState,
@@ -32,7 +41,19 @@ import {
   GRADE_LABELS,
   GRADE_SHORT_LABELS,
   SUBJECT_LIST,
+  getQuestionAnswerSummary,
 } from '../data/demoData';
+import {
+  AiGenerationError,
+  checkServerAiHealth,
+  generateLessonSmart,
+  getEnvClientApiKey,
+  getSavedParentApiKey,
+  getSavedPreferredModel,
+  saveParentApiKey,
+  savePreferredModel,
+} from '../lib/aiClient';
+import { DEFAULT_GEMINI_MODELS } from '../lib/lessonGenerator';
 import { AvatarImage } from './AvatarImage';
 import { PWAInstallButton } from './PWAInstallButton';
 import { renderRewardIcon } from './RewardsStore';
@@ -51,6 +72,7 @@ interface ParentDashboardProps {
   onUpdatePin: (newPin: string) => void;
   onImportState: (imported: AppState) => void;
   onLaunchFixationForChild: (childId: string) => void;
+  onStartLessonWithChild?: (lessonId: string, childId?: string) => void;
 }
 
 type ParentTab = 'builder' | 'progress' | 'rewards' | 'settings';
@@ -63,6 +85,49 @@ interface LocalImageItem {
   name: string;
 }
 
+const SAMPLE_CURRICULUM_TEMPLATES: Array<{
+  label: string;
+  subject: string;
+  grade: GradeLevel;
+  title: string;
+  text: string;
+}> = [
+  {
+    label: 'نموذج علوم (دورة الماء)',
+    subject: 'العلوم',
+    grade: 3,
+    title: 'دورة الماء في الطبيعة',
+    text: `تتحرك المياه في الطبيعة باستمرار في رحلة تسمى دورة الماء:
+1. التبخر: تسخّن أشعة الشمس مياه البحار والأنهار فتتحول من الحالة السائلة إلى بخار ماء يرتفع للأعلى.
+2. التكاثف: عندما يرتفع بخار الماء إلى طبقات الجو الباردة يبرد ويتحول إلى قطرات ماء صغيرة تتجمع لتكوّن الغيوم (السحب).
+3. الهطول: عندما تصبح قطرات الماء في الغيوم ثقيلة تسقط على الأرض على شكل مطر أو برد أو ثلج.
+4. التجمع: تعود مياه الأمطار إلى الأنهار والبحار والمياه الجوفية لتبدأ الدورة من جديد.`,
+  },
+  {
+    label: 'نموذج رياضيات (المحيط والمساحة)',
+    subject: 'الرياضيات',
+    grade: 4,
+    title: 'الفرق بين المحيط والمساحة',
+    text: `قوانين المحيط والمساحة للأشكال الهندسية:
+- المحيط هو طول الخط الخارجي الذي يحيط بالشكل، ونحسبه بجمع أطوال جميع الأضلاع.
+- محيط المربع = طول الضلع × 4 (مثال: مربع طول ضلعه 5 سم، محيطه = 20 سم).
+- محيط المستطيل = (الطول + العرض) × 2.
+- المساحة هي عدد الوحدات المربعة التي تغطي سطح الشكل من الداخل.
+- مساحة المربع = طول الضلع × نفسه.
+- مساحة المستطيل = الطول × العرض (مثال: مستطيل طوله 6 سم وعرضه 4 سم، مساحته = 24 سنتيمتراً مربعاً).`,
+  },
+  {
+    label: 'نموذج عربي (كان وأخواتها)',
+    subject: 'اللغة العربية',
+    grade: 5,
+    title: 'كان وأخواتها في الجملة الاسمية',
+    text: `كان وأخواتها أفعال ناسخة تدخل على الجملة الاسمية:
+- ترفع المبتدأ ويسمى اسمها، وتنصب الخبر ويسمى خبرها.
+- من أخوات كان: أصبح (تدل على الصباح)، أمسى (المساء)، ظلّ (الاستمرار نهاراً)، بات (الليل)، صار (التحول)، ليس (النفي).
+- مثال: الجوُّ معتدلٌ -> بعد دخول كان: كانَ الجوُّ معتدلاً (الجوُّ: اسم كان مرفوع بالضمة، معتدلاً: خبر كان منصوب بالفتحة).`,
+  },
+];
+
 async function compressImageFile(file: File): Promise<LocalImageItem> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -71,7 +136,7 @@ async function compressImageFile(file: File): Promise<LocalImageItem> {
       const img = new Image();
       img.onerror = () => reject(new Error('ملف الصورة غير صالح.'));
       img.onload = () => {
-        const maxDim = 1200;
+        const maxDim = 1280;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           const ratio = Math.min(maxDim / width, maxDim / height);
@@ -89,7 +154,7 @@ async function compressImageFile(file: File): Promise<LocalImageItem> {
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.76);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
         const base64 = dataUrl.split(',')[1] || '';
         resolve({
           id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -119,11 +184,24 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   onUpdatePin,
   onImportState,
   onLaunchFixationForChild,
+  onStartLessonWithChild,
 }) => {
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [activeTab, setActiveTab] = useState<ParentTab>('builder');
+
+  // AI Health & Local Key Management
+  const [serverAiStatus, setServerAiStatus] = useState<{
+    checked: boolean;
+    reachable: boolean;
+    hasServerApiKey: boolean;
+  }>({ checked: false, reachable: false, hasServerApiKey: false });
+  const [localApiKey, setLocalApiKey] = useState<string>(() => getSavedParentApiKey());
+  const [apiKeyDraft, setApiKeyDraft] = useState<string>(() => getSavedParentApiKey());
+  const [preferredModel, setPreferredModel] = useState<string>(() => getSavedPreferredModel());
+  const [showAiConfigPanel, setShowAiConfigPanel] = useState<boolean>(false);
+  const [aiKeySavedToast, setAiKeySavedToast] = useState<string>('');
 
   // Builder state
   const [subject, setSubject] = useState<string>(SUBJECT_LIST[0]);
@@ -135,8 +213,16 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [assignedChildId, setAssignedChildId] = useState<string>('all');
   const [images, setImages] = useState<LocalImageItem[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [genError, setGenError] = useState('');
-  const [genSuccessLesson, setGenSuccessLesson] = useState<Lesson | null>(null);
+  const [genSuccessInfo, setGenSuccessInfo] = useState<{
+    lesson: Lesson;
+    modelUsed?: string;
+    via: 'server' | 'browser' | 'local';
+  } | null>(null);
+  const [previewLesson, setPreviewLesson] = useState<Lesson | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -160,10 +246,73 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [importMsg, setImportMsg] = useState('');
   const importFileRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    if (!generating) {
+      setElapsedSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [generating]);
+
+  useEffect(() => {
+    if (!unlocked) return;
+    let active = true;
+    void checkServerAiHealth().then((health) => {
+      if (!active) return;
+      setServerAiStatus({
+        checked: true,
+        reachable: health.reachable,
+        hasServerApiKey: health.hasServerApiKey,
+      });
+      // Automatically expand the AI setup card if neither server nor local key is ready
+      const hasAnyClientKey = Boolean(getSavedParentApiKey() || getEnvClientApiKey());
+      if (!health.hasServerApiKey && !hasAnyClientKey) {
+        setShowAiConfigPanel(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [unlocked]);
+
+  // Support physical keyboard entry for PIN
+  useEffect(() => {
+    if (unlocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) {
+        handlePinDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        setPinInput((p) => p.slice(0, -1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const selectedChild = useMemo(
     () => state.children.find((c) => c.id === selectedChildId) || state.children[0],
     [state.children, selectedChildId],
   );
+
+  const hasReadyAiKey =
+    serverAiStatus.hasServerApiKey || Boolean(localApiKey) || Boolean(getEnvClientApiKey());
+
+  const handleSaveAiSettings = () => {
+    const cleanedKey = apiKeyDraft.trim();
+    saveParentApiKey(cleanedKey);
+    savePreferredModel(preferredModel);
+    setLocalApiKey(cleanedKey);
+    setGenError('');
+    setAiKeySavedToast(
+      cleanedKey
+        ? 'تم حفظ مفتاح Gemini API بنجاح على هذا الجهاز! يمكنك توليد الدروس الآن.'
+        : 'تم مسح المفتاح المحلي والاعتماد على مفتاح الخادم (إن وجد).',
+    );
+    setTimeout(() => setAiKeySavedToast(''), 4000);
+  };
 
   const handlePinDigit = (digit: string) => {
     if (pinInput.length >= 4) return;
@@ -193,8 +342,16 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
     }
   };
 
-  const handleGenerateLesson = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleApplyTemplate = (tpl: (typeof SAMPLE_CURRICULUM_TEMPLATES)[number]) => {
+    setSubject(tpl.subject);
+    setGrade(tpl.grade);
+    setLessonTitle(tpl.title);
+    setSourceText(tpl.text);
+    setStageCount(1);
+    setGenError('');
+  };
+
+  const runGeneration = async (forceLocal = false) => {
     const resolvedSubject = subject === 'أخرى' ? customSubject.trim() : subject;
     if (!resolvedSubject) {
       setGenError('يرجى تحديد اسم المادة الدراسية.');
@@ -205,62 +362,71 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
       return;
     }
 
+    // Auto-save draft key if user pasted it into the box without clicking "Save" first
+    let activeOverrideKey = localApiKey;
+    if (apiKeyDraft.trim() && apiKeyDraft.trim() !== localApiKey) {
+      activeOverrideKey = apiKeyDraft.trim();
+      saveParentApiKey(activeOverrideKey);
+      setLocalApiKey(activeOverrideKey);
+    }
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setGenerating(true);
     setGenError('');
-    setGenSuccessLesson(null);
+    setGenSuccessInfo(null);
 
     try {
-      const response = await fetch('/api/generate-lesson', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subject: resolvedSubject,
-          grade,
-          lessonTitle: lessonTitle.trim(),
-          sourceText: sourceText.trim(),
-          stageCount,
-          images: images.map((im) => ({ data: im.data, mimeType: im.mimeType })),
-        }),
+      const result = await generateLessonSmart({
+        subject: resolvedSubject,
+        grade,
+        lessonTitle: lessonTitle.trim(),
+        sourceText: sourceText.trim(),
+        stageCount,
+        images: images.map((im) => ({ data: im.data, mimeType: im.mimeType })),
+        overrideApiKey: activeOverrideKey,
+        overrideModel: preferredModel,
+        signal: controller.signal,
+        forceLocal,
       });
 
-      const rawResponseText = await response.text();
-      let payload: { error?: string; detail?: string; lesson?: Lesson } = {};
-      try {
-        payload = rawResponseText ? JSON.parse(rawResponseText) : {};
-      } catch {
-        if (response.status === 404) {
-          setGenError('نقطة الخادم /api/generate-lesson غير مفعّلة على الاستضافة. أعد رفع التحديث الأخير على Vercel.');
-          return;
-        }
-        if (response.status === 504 || response.status === 408) {
-          setGenError('استغرق توليد الدرس وقتاً أطول من المهلة. جرّب تقليل عدد المحطات إلى محطة واحدة أو اختصار النص.');
-          return;
-        }
-        setGenError(`رد غير متوقع من الخادم (رمز ${response.status}). يرجى إعادة المحاولة بعد قليل.`);
-        return;
-      }
-
-      if (!response.ok || !payload.lesson) {
-        const msg = payload.error || 'حدث خطأ أثناء إنشاء الدرس. يرجى المحاولة مرة أخرى.';
-        setGenError(payload.detail ? `${msg} (${payload.detail})` : msg);
-        return;
-      }
-
       const generatedLesson: Lesson = {
-        ...payload.lesson,
+        ...result.lesson,
         assignedChildIds: assignedChildId === 'all' ? undefined : [assignedChildId],
       };
 
       onAddLesson(generatedLesson);
-      setGenSuccessLesson(generatedLesson);
+      setGenSuccessInfo({
+        lesson: generatedLesson,
+        modelUsed: result.modelUsed,
+        via: result.via,
+      });
       setLessonTitle('');
       setSourceText('');
       setImages([]);
-    } catch {
-      setGenError('تعذر الاتصال بالخادم لتوليد الدرس. تأكد من اتصالك بالإنترنت ثم حاول مرة أخرى.');
+    } catch (err: unknown) {
+      if (err instanceof AiGenerationError) {
+        if (err.code === 'ABORTED') {
+          setGenError('');
+          return;
+        }
+        if (err.code === 'MISSING_API_KEY' || err.code === 'INVALID_API_KEY') {
+          setShowAiConfigPanel(true);
+        }
+        setGenError(err.detail ? `${err.message} (${err.detail})` : err.message);
+      } else {
+        setGenError('حدث خطأ غير متوقع أثناء توليد الدرس. تأكد من اتصالك بالإنترنت وحاول مجدداً.');
+      }
     } finally {
       setGenerating(false);
     }
+  };
+
+  const handleGenerateLesson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runGeneration(false);
   };
 
   const handleCreateReward = (e: React.FormEvent) => {
@@ -312,7 +478,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   if (!unlocked) {
     return (
       <div className="min-h-screen bg-[#F7FAFC] flex items-center justify-center p-4">
-        <div className="w-full max-w-sm rounded-3xl bg-white border border-slate-200 p-6 sm:p-7 text-center">
+        <div className="w-full max-w-sm rounded-3xl bg-white border border-slate-200 p-6 sm:p-7 text-center shadow-sm">
           <div className="w-14 h-14 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto mb-4">
             <Lock className="w-6 h-6" />
           </div>
@@ -322,9 +488,11 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           <p className="text-sm text-slate-500 mt-1">
             أدخل الرقم السري المكون من 4 أرقام للمتابعة
           </p>
-          <p className="text-xs text-sky-700 font-bold mt-1">
-            الرقم الافتراضي للتجربة: <span className="font-mono tabular-nums">1234</span>
-          </p>
+          {state.parentPin === '1234' && (
+            <p className="text-xs text-sky-700 font-bold mt-1">
+              الرقم الافتراضي الحالي: <span className="font-mono tabular-nums">1234</span>
+            </p>
+          )}
 
           {/* 4 PIN Dots */}
           <div className="flex items-center justify-center gap-3 my-6" dir="ltr">
@@ -470,15 +638,156 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* Left/Main Form */}
             <section className="lg:col-span-7 rounded-3xl bg-white border border-slate-200 p-6">
-              <div className="flex items-center gap-3 mb-1">
-                <Sparkles className="w-5 h-5 text-sky-600" />
-                <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900">
-                  توليد حزمة مراجعة بالذكاء الاصطناعي
-                </h2>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+                <div className="flex items-center gap-3">
+                  <Sparkles className="w-5 h-5 text-sky-600" />
+                  <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900">
+                    توليد حزمة مراجعة بالذكاء الاصطناعي
+                  </h2>
+                </div>
+
+                {/* Live AI Connection Status Pill */}
+                <button
+                  type="button"
+                  onClick={() => setShowAiConfigPanel((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    hasReadyAiKey
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                      : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>
+                    {hasReadyAiKey
+                      ? localApiKey
+                        ? 'Gemini جاهز (مفتاح محلي)'
+                        : 'Gemini جاهز (مفتاح الخادم)'
+                      : 'إعداد مفتاح Gemini API'}
+                  </span>
+                  {showAiConfigPanel ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
-              <p className="text-sm text-slate-500 mb-6">
+
+              <p className="text-sm text-slate-500 mb-5">
                 الصق نص الدرس أو أسئلة المراجعة، أو صوّر صفحة من الكتاب ليحوّلها الذكاء الاصطناعي فوراً إلى محطات تفاعلية ملتزمة 100% بالمنهج المرفق.
               </p>
+
+              {/* Collapsible Instant Gemini API Key & Model Selector */}
+              {showAiConfigPanel && (
+                <div className="mb-6 rounded-2xl border border-sky-200 bg-sky-50/70 p-4 sm:p-5 space-y-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-display text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+                        <Cpu className="w-4 h-4 text-sky-700" />
+                        <span>إعداد اتصال الذكاء الاصطناعي (Gemini API)</span>
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                        {serverAiStatus.hasServerApiKey
+                          ? 'الخادم يحتوي على مفتاح جاهز، ويمكنك اختيارياً وضع مفتاحك الخاص للتوليد المباشر والأسرع.'
+                          : 'أدخل مفتاح Gemini API المجاني الخاص بك ليُحفظ بأمان على جهازك فقط ويعمل التوليد فوراً (حتى بدون إعدادات خادم أو Vercel).'}
+                      </p>
+                    </div>
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 hover:text-sky-900 underline shrink-0"
+                    >
+                      <span>احصل على مفتاح مجاني</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label htmlFor="ai-api-key" className="block text-xs font-bold text-slate-700 mb-1">
+                        مفتاح Gemini API
+                      </label>
+                      <input
+                        id="ai-api-key"
+                        type="password"
+                        dir="ltr"
+                        value={apiKeyDraft}
+                        onChange={(e) => setApiKeyDraft(e.target.value)}
+                        placeholder="AIzaSy..."
+                        className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="ai-model-select" className="block text-xs font-bold text-slate-700 mb-1">
+                        النموذج المفضل
+                      </label>
+                      <select
+                        id="ai-model-select"
+                        value={preferredModel}
+                        onChange={(e) => setPreferredModel(e.target.value)}
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      >
+                        <option value="">تلقائي ذكي (موصى به)</option>
+                        {DEFAULT_GEMINI_MODELS.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSaveAiSettings}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 transition-colors cursor-pointer"
+                      >
+                        حفظ إعدادات الذكاء الاصطناعي
+                      </button>
+                      {localApiKey && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setApiKeyDraft('');
+                            saveParentApiKey('');
+                            setLocalApiKey('');
+                          }}
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                        >
+                          مسح المفتاح
+                        </button>
+                      )}
+                    </div>
+                    {aiKeySavedToast && (
+                      <span className="text-xs font-bold text-emerald-700">
+                        {aiKeySavedToast}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Quick Sample Templates Bar for Instant Testing */}
+              <div className="mb-5">
+                <span className="block text-xs font-bold text-slate-500 mb-2">
+                  تجربة سريعة بنقرة واحدة (قوالب جاهزة لاختبار الذكاء الاصطناعي):
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {SAMPLE_CURRICULUM_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.title}
+                      type="button"
+                      onClick={() => handleApplyTemplate(tpl)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-sky-300 text-xs font-bold text-slate-700 hover:text-sky-800 transition-colors cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-sky-600" />
+                      <span>{tpl.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <form onSubmit={handleGenerateLesson} className="space-y-5">
                 {/* Subject + Grade */}
@@ -557,8 +866,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                       className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-medium"
                     >
                       <option value={1}>محطة واحدة (5–7 أسئلة)</option>
-                      <option value={2}>محطتان (10–12 سؤالاً)</option>
-                      <option value={3}>3 محطات (15–18 سؤالاً)</option>
+                      <option value={2}>محطتان (10–14 سؤالاً)</option>
+                      <option value={3}>3 محطات (15–21 سؤالاً)</option>
                     </select>
                   </div>
 
@@ -663,9 +972,20 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
 
                 {/* Pasted Text / Q&A */}
                 <div>
-                  <label htmlFor="builder-text" className="block text-sm font-bold text-slate-800 mb-1.5">
-                    نص الدرس أو أسئلة وأجوبة المراجعة
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="builder-text" className="block text-sm font-bold text-slate-800">
+                      نص الدرس أو أسئلة وأجوبة المراجعة
+                    </label>
+                    {sourceText && (
+                      <button
+                        type="button"
+                        onClick={() => setSourceText('')}
+                        className="text-xs font-bold text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        مسح النص
+                      </button>
+                    )}
+                  </div>
                   <textarea
                     id="builder-text"
                     rows={6}
@@ -682,46 +1002,130 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     className="rounded-2xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 text-sm text-rose-900 font-medium"
                   >
                     <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                    <span>{genError}</span>
-                  </div>
-                )}
-
-                {genSuccessLesson && (
-                  <div
-                    role="status"
-                    className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-start gap-3 text-sm text-emerald-950"
-                  >
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold">
-                        تم توليد وحفظ درس «{genSuccessLesson.title}» بنجاح!
-                      </p>
-                      <p className="mt-0.5 text-emerald-900/80 tabular-nums">
-                        يحتوي على {genSuccessLesson.stages.length} محطات بإجمالي{' '}
-                        {genSuccessLesson.stages.reduce((a, s) => a + s.questions.length, 0)} سؤالاً
-                        متنوعاً محفوظاً محلياً للعمل بدون إنترنت.
-                      </p>
+                    <div className="space-y-1">
+                      <p>{genError}</p>
+                      {!showAiConfigPanel && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAiConfigPanel(true)}
+                          className="text-xs font-extrabold text-sky-700 underline cursor-pointer"
+                        >
+                          فتح إعدادات مفتاح Gemini API
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={generating}
-                  className="w-full min-h-[52px] rounded-2xl bg-sky-600 text-white font-display font-extrabold text-base hover:bg-sky-700 disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2.5 cursor-pointer"
-                >
+                {genSuccessInfo && (
+                  <div
+                    role="status"
+                    className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-3 text-sm text-emerald-950"
+                  >
+                    <div className="flex items-start gap-3">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="flex-1 min-w-0">
+                        <p className="font-bold">
+                          تم توليد وحفظ درس «{genSuccessInfo.lesson.title}» بنجاح!
+                        </p>
+                        <p className="mt-0.5 text-emerald-900/80 tabular-nums text-xs sm:text-sm">
+                          {genSuccessInfo.lesson.stages.length} محطات ·{' '}
+                          {genSuccessInfo.lesson.stages.reduce((a, s) => a + s.questions.length, 0)} سؤالاً متنوعاً
+                          {genSuccessInfo.modelUsed ? ` · النموذج: ${genSuccessInfo.modelUsed}` : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewLesson(genSuccessInfo.lesson)}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-bold hover:bg-emerald-100/60 cursor-pointer"
+                      >
+                        <Eye className="w-4 h-4" />
+                        <span>معاينة الأسئلة المولّدة</span>
+                      </button>
+
+                      {onStartLessonWithChild && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onStartLessonWithChild(
+                              genSuccessInfo.lesson.id,
+                              assignedChildId !== 'all' ? assignedChildId : undefined,
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>ابدأ تجربة الدرس الآن</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  <button
+                    type="submit"
+                    disabled={generating}
+                    className="w-full min-h-[52px] rounded-2xl bg-sky-600 text-white font-display font-extrabold text-base hover:bg-sky-700 disabled:opacity-75 transition-colors inline-flex items-center justify-center gap-2.5 cursor-pointer"
+                  >
+                    {generating ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <span className="tabular-nums">
+                          جاري قراءة المحتوى وبناء المحطات الذكية... ({elapsedSec} ث)
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-5 h-5" />
+                        <span>
+                          {hasReadyAiKey || images.length > 0
+                            ? 'توليد حزمة المراجعة بالذكاء الاصطناعي (Gemini)'
+                            : 'توليد حزمة المراجعة فوراً الآن'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
                   {generating ? (
-                    <>
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                      <span>جاري قراءة المحتوى وبناء المحطات الذكية...</span>
-                    </>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => abortControllerRef.current?.abort()}
+                        className="min-h-[40px] px-4 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs font-bold hover:bg-rose-100 cursor-pointer"
+                      >
+                        إلغاء الطلب
+                      </button>
+
+                      {sourceText.trim().length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void runGeneration(true)}
+                          className="min-h-[40px] px-4 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Zap className="w-3.5 h-3.5" />
+                          <span>تخطّي الانتظار والتوليد المحلي الفوري (أقل من ثانية)</span>
+                        </button>
+                      )}
+                    </div>
                   ) : (
-                    <>
-                      <Sparkles className="w-5 h-5" />
-                      <span>توليد حزمة المراجعة التفاعلية الآن</span>
-                    </>
+                    sourceText.trim().length > 0 &&
+                    images.length === 0 &&
+                    hasReadyAiKey && (
+                      <button
+                        type="button"
+                        onClick={() => void runGeneration(true)}
+                        className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Zap className="w-3.5 h-3.5 text-amber-600" />
+                        <span>توليد فوري فائق السرعة بدون إنترنت (أقل من ثانية)</span>
+                      </button>
+                    )
                   )}
-                </button>
+                </div>
               </form>
             </section>
 
@@ -744,14 +1148,16 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     <div key={lesson.id} className="py-4 first:pt-0 last:pb-0">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                          <p className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
                             <span className="font-bold text-sky-700">{lesson.subject}</span>
                             <span>·</span>
                             <span>{GRADE_SHORT_LABELS[lesson.grade]}</span>
                             {lesson.isDemo && (
                               <>
                                 <span>·</span>
-                                <span>تجريبي</span>
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">
+                                  تجريبي
+                                </span>
                               </>
                             )}
                           </p>
@@ -763,15 +1169,39 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                           </p>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => onDeleteLesson(lesson.id)}
-                          className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0 cursor-pointer"
-                          aria-label={`حذف درس ${lesson.title}`}
-                          title="حذف الدرس"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewLesson(lesson)}
+                            className="min-w-[38px] min-h-[38px] rounded-xl text-slate-500 hover:text-sky-700 hover:bg-sky-50 flex items-center justify-center cursor-pointer"
+                            aria-label={`معاينة درس ${lesson.title}`}
+                            title="معاينة الأسئلة والإجابات"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+
+                          {onStartLessonWithChild && (
+                            <button
+                              type="button"
+                              onClick={() => onStartLessonWithChild(lesson.id)}
+                              className="min-w-[38px] min-h-[38px] rounded-xl text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 flex items-center justify-center cursor-pointer"
+                              aria-label={`تشغيل درس ${lesson.title}`}
+                              title="فتح الدرس في وضع الطفل"
+                            >
+                              <Play className="w-4 h-4" />
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => onDeleteLesson(lesson.id)}
+                            className="min-w-[38px] min-h-[38px] rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center cursor-pointer"
+                            aria-label={`حذف درس ${lesson.title}`}
+                            title="حذف الدرس"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -821,6 +1251,9 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               // Per-subject mastery stats
               const subjectMap = new Map<string, { total: number; done: number }>();
               state.lessons.forEach((l) => {
+                if (l.assignedChildIds?.length && !l.assignedChildIds.includes(selectedChild.id)) {
+                  return;
+                }
                 const entry = subjectMap.get(l.subject) || { total: 0, done: 0 };
                 l.stages.forEach((st) => {
                   entry.total += 1;
@@ -1226,7 +1659,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     ))}
                   </select>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {AVATAR_OPTIONS.map((av) => (
                     <button
                       key={av.id}
@@ -1249,8 +1682,50 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               </form>
             </section>
 
-            {/* PIN & Offline Backup */}
+            {/* AI Settings + PIN + Offline Backup */}
             <section className="lg:col-span-5 space-y-6">
+              {/* Gemini API Key Box in Settings too */}
+              <div className="rounded-3xl bg-white border border-slate-200 p-6 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <KeyRound className="w-5 h-5 text-sky-600" />
+                    <span>مفتاح الذكاء الاصطناعي (Gemini)</span>
+                  </h3>
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs font-bold text-sky-700 hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>AI Studio</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  يُحفظ المفتاح محلياً على جهازك فقط ليضمن عمل توليد الدروس فوراً عبر الخادم أو المتصفح مباشرة.
+                </p>
+                <input
+                  type="password"
+                  dir="ltr"
+                  value={apiKeyDraft}
+                  onChange={(e) => setApiKeyDraft(e.target.value)}
+                  placeholder="AIzaSy..."
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm font-mono"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveAiSettings}
+                    className="min-h-[42px] px-4 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 cursor-pointer"
+                  >
+                    حفظ المفتاح
+                  </button>
+                  {aiKeySavedToast && (
+                    <span className="text-xs font-bold text-emerald-700">{aiKeySavedToast}</span>
+                  )}
+                </div>
+              </div>
+
               <div className="rounded-3xl bg-white border border-slate-200 p-6">
                 <h3 className="font-display text-lg font-bold text-slate-900 mb-1">
                   تغيير الرقم السري للوحة المربي
@@ -1333,6 +1808,113 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           </div>
         )}
       </main>
+
+      {/* Lesson Preview Modal for Parent Verification */}
+      {previewLesson && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-3xl rounded-3xl bg-white border border-slate-200 shadow-2xl max-h-[88vh] flex flex-col overflow-hidden">
+            <div className="p-5 sm:p-6 border-b border-slate-100 flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold text-sky-700">
+                  {previewLesson.subject} · {GRADE_LABELS[previewLesson.grade]}
+                </p>
+                <h3 className="font-display text-xl font-extrabold text-slate-900 mt-0.5">
+                  {previewLesson.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                  {previewLesson.summary}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewLesson(null)}
+                className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 hover:bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="إغلاق المعاينة"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 sm:p-6 overflow-y-auto space-y-6">
+              {previewLesson.keyFacts.length > 0 && (
+                <div className="rounded-2xl bg-sky-50/70 border border-sky-100 p-4">
+                  <h4 className="font-display text-sm font-extrabold text-sky-950 mb-2">
+                    بطاقات التذكير السريع ({previewLesson.keyFacts.length})
+                  </h4>
+                  <ul className="space-y-1.5 text-xs sm:text-sm text-slate-800 list-disc list-inside">
+                    {previewLesson.keyFacts.map((fact, idx) => (
+                      <li key={idx}>{fact}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {previewLesson.stages.map((st, sIdx) => (
+                <div key={st.id} className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-display text-base font-extrabold text-slate-900">
+                      {sIdx + 1}. {st.title}
+                    </h4>
+                    <span className="text-xs font-bold text-slate-500 tabular-nums">
+                      {st.questions.length} أسئلة
+                    </span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {st.questions.map((q, qIdx) => (
+                      <div
+                        key={q.id}
+                        className="rounded-2xl border border-slate-200 p-3.5 bg-slate-50/60 text-xs sm:text-sm space-y-1"
+                      >
+                        <div className="flex items-center justify-between text-xs text-slate-500">
+                          <span className="font-bold text-slate-700">سؤال {qIdx + 1}</span>
+                          <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-bold text-[11px]">
+                            {q.type === 'mcq' && 'اختيار من متعدد'}
+                            {q.type === 'true_false_fix' && 'صح أم خطأ'}
+                            {q.type === 'fill_blank' && 'أكمل الفراغ'}
+                            {q.type === 'matching' && 'توصيل'}
+                            {q.type === 'story' && 'سؤال قصصي'}
+                          </span>
+                        </div>
+                        <p className="font-bold text-slate-900">{q.prompt}</p>
+                        {q.sentenceWithBlank && (
+                          <p className="text-slate-700">{q.sentenceWithBlank}</p>
+                        )}
+                        <p className="text-emerald-800">
+                          <strong>الإجابة:</strong> {getQuestionAnswerSummary(q)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="p-4 sm:p-5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-3">
+              {onStartLessonWithChild && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = previewLesson.id;
+                    setPreviewLesson(null);
+                    onStartLessonWithChild(targetId);
+                  }}
+                  className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-sky-600 text-white text-sm font-bold hover:bg-sky-700 cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>فتح الدرس في وضع الطفل</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPreviewLesson(null)}
+                className="min-h-[44px] px-5 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-bold hover:bg-slate-100 cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

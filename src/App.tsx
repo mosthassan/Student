@@ -276,6 +276,16 @@ export default function App() {
     ? Object.values(activeChild.weaknesses).filter((w) => !w.mastered).length
     : 0;
 
+  // Safely fall back from fixation_quiz if all weaknesses are resolved
+  useEffect(() => {
+    if (view === 'fixation_quiz' && activeChild) {
+      const items = buildFixationItemsForChild(activeChild);
+      if (items.length === 0) {
+        setView('child_home');
+      }
+    }
+  }, [view, activeChild, state.lessons]);
+
   // Parent Dashboard View
   if (view === 'parent') {
     return (
@@ -331,6 +341,15 @@ export default function App() {
           onLaunchFixationForChild={(childId) => {
             setState((prev) => ({ ...prev, activeChildId: childId }));
             setView('fixation_quiz');
+          }}
+          onStartLessonWithChild={(lessonId, childId) => {
+            const targetChildId =
+              childId || state.activeChildId || state.children[0]?.id || null;
+            if (targetChildId) {
+              setState((prev) => ({ ...prev, activeChildId: targetChildId }));
+            }
+            setSelectedLessonId(lessonId);
+            setView('lesson_map');
           }}
         />
       </>
@@ -391,7 +410,6 @@ export default function App() {
   if (view === 'fixation_quiz') {
     const fixationItems = buildFixationItemsForChild(activeChild);
     if (fixationItems.length === 0) {
-      setView('child_home');
       return null;
     }
 

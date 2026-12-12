@@ -106,6 +106,7 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
   const [eliminatedIndices, setEliminatedIndices] = useState<number[]>([]);
   const [fiftyFiftyLeft, setFiftyFiftyLeft] = useState(2);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [autoRead, setAutoRead] = useState<boolean>(() => isYounger && soundEnabled);
 
   // Session telemetry
   const [starsEarned, setStarsEarned] = useState(0);
@@ -149,6 +150,36 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
     return currentQ.prompt;
   }, [currentItem, currentQ]);
 
+  const buildSpeechPayload = (q: Question, promptText: string): string => {
+    const parts: string[] = [];
+    if (q.type === 'story' && q.storyContext) {
+      parts.push(q.storyContext);
+    }
+    parts.push(promptText);
+    if (q.type === 'fill_blank' && q.sentenceWithBlank) {
+      parts.push(q.sentenceWithBlank);
+    }
+    if ((q.type === 'mcq' || q.type === 'story') && q.options) {
+      parts.push(`الخيارات هي: ${q.options.join(' ، أو ')}`);
+    }
+    return parts.join(' . ');
+  };
+
+  // Optional auto-read for Grades 2-3 to strengthen auditory learning
+  useEffect(() => {
+    if (!autoRead || !soundEnabled || finished || answered || !currentQ) return;
+    const timer = window.setTimeout(() => {
+      speakArabic(buildSpeechPayload(currentQ, activePrompt), child.grade, {
+        onStart: () => setIsSpeaking(true),
+        onEnd: () => setIsSpeaking(false),
+      });
+    }, 320);
+    return () => {
+      window.clearTimeout(timer);
+      stopSpeaking();
+    };
+  }, [currentIdx, autoRead, soundEnabled, finished]);
+
   const speakCurrentQuestion = () => {
     if (!currentQ) return;
     if (isSpeaking) {
@@ -156,18 +187,7 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
       setIsSpeaking(false);
       return;
     }
-    const parts: string[] = [];
-    if (currentQ.type === 'story' && currentQ.storyContext) {
-      parts.push(currentQ.storyContext);
-    }
-    parts.push(activePrompt);
-    if (currentQ.type === 'fill_blank' && currentQ.sentenceWithBlank) {
-      parts.push(currentQ.sentenceWithBlank);
-    }
-    if ((currentQ.type === 'mcq' || currentQ.type === 'story') && currentQ.options) {
-      parts.push(`الخيارات هي: ${currentQ.options.join(' ، أو ')}`);
-    }
-    speakArabic(parts.join(' . '), child.grade, {
+    speakArabic(buildSpeechPayload(currentQ, activePrompt), child.grade, {
       onStart: () => setIsSpeaking(true),
       onEnd: () => setIsSpeaking(false),
     });
@@ -497,27 +517,51 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={speakCurrentQuestion}
-                className={`inline-flex items-center gap-2 rounded-xl font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  isYounger
-                    ? 'min-h-[46px] px-4 py-2 text-sm bg-sky-600 text-white hover:bg-sky-700'
-                    : 'min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm bg-sky-50 text-sky-800 hover:bg-sky-100'
-                }`}
-              >
-                {isSpeaking ? (
-                  <>
-                    <VolumeX className="w-4 h-4 shrink-0" />
-                    <span>إيقاف القراءة</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="w-4 h-4 shrink-0" />
-                    <span>اقرأ السؤال بصوت</span>
-                  </>
+              <div className="flex items-center gap-2">
+                {isYounger && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !autoRead;
+                      setAutoRead(next);
+                      if (!next) {
+                        stopSpeaking();
+                        setIsSpeaking(false);
+                      }
+                    }}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      autoRead
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                    title="تفعيل أو إيقاف القراءة التلقائية عند فتح السؤال"
+                  >
+                    {autoRead ? 'قراءة تلقائية ✓' : 'قراءة تلقائية'}
+                  </button>
                 )}
-              </button>
+
+                <button
+                  type="button"
+                  onClick={speakCurrentQuestion}
+                  className={`inline-flex items-center gap-2 rounded-xl font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    isYounger
+                      ? 'min-h-[46px] px-4 py-2 text-sm bg-sky-600 text-white hover:bg-sky-700'
+                      : 'min-h-[40px] px-3.5 py-1.5 text-xs sm:text-sm bg-sky-50 text-sky-800 hover:bg-sky-100'
+                  }`}
+                >
+                  {isSpeaking ? (
+                    <>
+                      <VolumeX className="w-4 h-4 shrink-0" />
+                      <span>إيقاف القراءة</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-4 h-4 shrink-0" />
+                      <span>اقرأ السؤال بصوت</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             {/* Story Context */}

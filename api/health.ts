@@ -1,16 +1,8 @@
-import type { ApiRequestLike, ApiResponseLike } from './generate-lesson.js';
+import { getServerApiKey, type ApiRequestLike, type ApiResponseLike } from './generate-lesson';
 
 export default function handler(_req: ApiRequestLike, res: ApiResponseLike): void {
-  const key = (
-    process.env.GEMINI_API_KEY ||
-    process.env.VERTEX_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    process.env.API_KEY ||
-    process.env.VITE_GEMINI_API_KEY ||
-    ''
-  ).trim();
-
-  const hasApiKey = Boolean(key && key !== 'MY_GEMINI_API_KEY');
+  const key = getServerApiKey() || '';
+  const hasApiKey = Boolean(key);
   const keyMode = !hasApiKey
     ? 'missing'
     : key.startsWith('AQ.')
