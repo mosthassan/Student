@@ -47,7 +47,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onExit }) => {
 
   const [statusInfo, setStatusInfo] = useState<AdminStatusResponse | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState('');
-  const [preferredModel, setPreferredModel] = useState('gemini-2.5-flash');
+  const [preferredModel, setPreferredModel] = useState('gemini-3.5-flash-lite');
 
   // Optional permanent Vercel sync fields for one-click cloud persistence
   const [showVercelSync, setShowVercelSync] = useState(false);

@@ -34,7 +34,7 @@ async function testGeminiApiKeyQuick(apiKey: string, modelName: string): Promise
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 9000);
   try {
-    const model = modelName || 'gemini-2.5-flash';
+    const model = modelName || 'gemini-3.5-flash-lite';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model,
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -129,7 +129,7 @@ export async function handleAdminConfig(
     }
     const testResult = await testGeminiApiKeyQuick(
       keyToTest,
-      (body.preferredModel || current.preferredModel || 'gemini-2.5-flash').trim(),
+      (body.preferredModel || current.preferredModel || 'gemini-3.5-flash-lite').trim(),
     );
     res.status(testResult.ok ? 200 : 400).json({
       ok: testResult.ok,
@@ -144,7 +144,7 @@ export async function handleAdminConfig(
     const newModel = (body.preferredModel || '').trim();
 
     if (newKey) {
-      const check = await testGeminiApiKeyQuick(newKey, newModel || 'gemini-2.5-flash');
+      const check = await testGeminiApiKeyQuick(newKey, newModel || 'gemini-3.5-flash-lite');
       if (!check.ok) {
         res.status(400).json({
           ok: false,

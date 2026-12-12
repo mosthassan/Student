@@ -18,7 +18,7 @@ app.get('/api/health', async (_req, res) => {
     ok: true,
     hasApiKey: Boolean(cfg.apiKey),
     source: cfg.source,
-    preferredModel: cfg.preferredModel || 'gemini-2.5-flash',
+    preferredModel: cfg.preferredModel || 'gemini-3.5-flash-lite',
   });
 });
 

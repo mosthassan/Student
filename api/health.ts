@@ -9,6 +9,6 @@ export default async function handler(_req: ApiRequestLike, res: ApiResponseLike
     ok: true,
     hasApiKey,
     source: cfg.source,
-    preferredModel: cfg.preferredModel || 'gemini-2.5-flash',
+    preferredModel: cfg.preferredModel || 'gemini-3.5-flash-lite',
   });
 }

@@ -18,11 +18,10 @@ export interface GenerateLessonInput {
 }
 
 export const DEFAULT_GEMINI_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
-  'gemini-2.5-flash-lite',
+  'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen',
+  'gemini-2.5-flash',
 ] as const;
 
 export const LESSON_JSON_REST_SCHEMA = {
