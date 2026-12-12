@@ -77,7 +77,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onExit }) => {
         }),
       });
 
-      const data = (await res.json()) as AdminStatusResponse;
+      const rawText = await res.text();
+      let data: AdminStatusResponse = { ok: false };
+      try {
+        data = rawText ? (JSON.parse(rawText) as AdminStatusResponse) : { ok: false };
+      } catch {
+        setAuthError(
+          res.status === 404
+            ? 'نقطة /api/admin-config غير موجودة بعد؛ انتظر 20 ثانية لاكتمال النشر على Vercel ثم أعد المحاولة.'
+            : `خطأ من الخادم السحابي (HTTP ${res.status}). انتظر لحظات لاكتمال التحديث ثم جرّب مجدداً.`,
+        );
+        return;
+      }
       if (!res.ok || !data.ok) {
         setAuthError(data.error || 'رمز دخول الأدمن غير صحيح.');
         return;
@@ -115,7 +126,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onExit }) => {
           preferredModel,
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; latencyMs?: number; error?: string };
+      const rawText = await res.text();
+      let data: { ok?: boolean; latencyMs?: number; error?: string } = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        setFeedback({ type: 'error', text: `خطأ استجابة من الخادم (HTTP ${res.status}).` });
+        return;
+      }
       if (res.ok && data.ok) {
         setFeedback({
           type: 'success',
@@ -157,7 +175,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onExit }) => {
         }),
       });
 
-      const data = (await res.json()) as AdminStatusResponse;
+      const rawText = await res.text();
+      let data: AdminStatusResponse = { ok: false };
+      try {
+        data = rawText ? (JSON.parse(rawText) as AdminStatusResponse) : { ok: false };
+      } catch {
+        setFeedback({ type: 'error', text: `خطأ استجابة من الخادم (HTTP ${res.status}).` });
+        return;
+      }
       if (!res.ok || !data.ok) {
         setFeedback({
           type: 'error',

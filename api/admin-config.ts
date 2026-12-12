@@ -4,8 +4,8 @@ import {
   maskApiKey,
   saveGlobalAiConfig,
   syncKeyToVercelEnv,
-} from './_globalConfig';
-import type { ApiRequestLike, ApiResponseLike } from './generate-lesson';
+} from './_globalConfig.js';
+import type { ApiRequestLike, ApiResponseLike } from './generate-lesson.js';
 
 interface AdminRequestBody {
   adminPasscode?: string;

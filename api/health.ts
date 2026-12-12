@@ -1,5 +1,5 @@
-import { getGlobalAiConfig } from './_globalConfig';
-import type { ApiRequestLike, ApiResponseLike } from './generate-lesson';
+import { getGlobalAiConfig } from './_globalConfig.js';
+import type { ApiRequestLike, ApiResponseLike } from './generate-lesson.js';
 
 export default async function handler(_req: ApiRequestLike, res: ApiResponseLike): Promise<void> {
   const cfg = await getGlobalAiConfig();

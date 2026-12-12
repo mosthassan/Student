@@ -2,8 +2,8 @@ import {
   generateLessonLocallyInstant,
   generateLessonWithGeminiFast,
   type UploadedImage,
-} from '../src/lib/lessonGenerator';
-import { getGlobalAiConfig } from './_globalConfig';
+} from '../src/lib/lessonGenerator.js';
+import { getGlobalAiConfig } from './_globalConfig.js';
 
 export type { UploadedImage };
 

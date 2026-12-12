@@ -1,4 +1,4 @@
-import type { GradeLevel, Lesson, Question, Stage } from '../types';
+import type { GradeLevel, Lesson, Question, Stage } from '../types.js';
 
 export interface UploadedImage {
   data: string;
