@@ -63,6 +63,7 @@ interface ParentDashboardProps {
   state: AppState;
   onExit: () => void;
   onAddLesson: (lesson: Lesson) => void;
+  onUpdateLesson?: (lesson: Lesson) => void;
   onDeleteLesson: (lessonId: string) => void;
   onAddReward: (reward: Omit<RewardItem, 'id' | 'active'>) => void;
   onToggleReward: (rewardId: string) => void;
@@ -176,6 +177,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   state,
   onExit,
   onAddLesson,
+  onUpdateLesson,
   onDeleteLesson,
   onAddReward,
   onToggleReward,
@@ -1763,8 +1765,137 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                         {q.sentenceWithBlank && (
                           <p className="text-slate-700">{q.sentenceWithBlank}</p>
                         )}
-                        <p className="text-emerald-800">
-                          <strong>الإجابة:</strong> {getQuestionAnswerSummary(q)}
+
+                        {/* Interactive One-Tap Correct Answer Selector for Parent Verification & Override */}
+                        {(q.type === 'mcq' || q.type === 'story') && q.options && (
+                          <div className="pt-1.5 flex flex-wrap items-center gap-1.5">
+                            {q.options.map((opt, optIdx) => {
+                              const isRight = optIdx === (q.correctIndex ?? 0);
+                              return (
+                                <button
+                                  key={optIdx}
+                                  type="button"
+                                  onClick={() => {
+                                    if (!onUpdateLesson || isRight) return;
+                                    const updated: Lesson = {
+                                      ...previewLesson,
+                                      stages: previewLesson.stages.map((stageItem) =>
+                                        stageItem.id !== st.id
+                                          ? stageItem
+                                          : {
+                                              ...stageItem,
+                                              questions: stageItem.questions.map((ques) =>
+                                                ques.id !== q.id
+                                                  ? ques
+                                                  : { ...ques, correctIndex: optIdx },
+                                              ),
+                                            },
+                                      ),
+                                    };
+                                    setPreviewLesson(updated);
+                                    onUpdateLesson(updated);
+                                  }}
+                                  title="اضغط لتحديد هذا الخيار كإجابة صحيحة"
+                                  className={`px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                                    isRight
+                                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                                      : 'bg-white border-slate-200 text-slate-700 hover:border-emerald-400'
+                                  }`}
+                                >
+                                  {isRight ? `✓ ${opt}` : opt}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {q.type === 'true_false_fix' && (
+                          <div className="pt-1.5 flex items-center gap-2">
+                            {[
+                              { val: true, label: 'صحيح' },
+                              { val: false, label: 'خطأ' },
+                            ].map((item) => {
+                              const isRight = Boolean(q.isTrue) === item.val;
+                              return (
+                                <button
+                                  key={String(item.val)}
+                                  type="button"
+                                  onClick={() => {
+                                    if (!onUpdateLesson || isRight) return;
+                                    const updated: Lesson = {
+                                      ...previewLesson,
+                                      stages: previewLesson.stages.map((stageItem) =>
+                                        stageItem.id !== st.id
+                                          ? stageItem
+                                          : {
+                                              ...stageItem,
+                                              questions: stageItem.questions.map((ques) =>
+                                                ques.id !== q.id
+                                                  ? ques
+                                                  : { ...ques, isTrue: item.val },
+                                              ),
+                                            },
+                                      ),
+                                    };
+                                    setPreviewLesson(updated);
+                                    onUpdateLesson(updated);
+                                  }}
+                                  className={`px-3 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                                    isRight
+                                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                                      : 'bg-white border-slate-200 text-slate-700 hover:border-emerald-400'
+                                  }`}
+                                >
+                                  {isRight ? `✓ ${item.label}` : item.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {q.type === 'fill_blank' && q.wordBank && (
+                          <div className="pt-1.5 flex flex-wrap items-center gap-1.5">
+                            {q.wordBank.map((w, wIdx) => {
+                              const isRight = w.trim() === (q.correctWord || '').trim();
+                              return (
+                                <button
+                                  key={wIdx}
+                                  type="button"
+                                  onClick={() => {
+                                    if (!onUpdateLesson || isRight) return;
+                                    const updated: Lesson = {
+                                      ...previewLesson,
+                                      stages: previewLesson.stages.map((stageItem) =>
+                                        stageItem.id !== st.id
+                                          ? stageItem
+                                          : {
+                                              ...stageItem,
+                                              questions: stageItem.questions.map((ques) =>
+                                                ques.id !== q.id
+                                                  ? ques
+                                                  : { ...ques, correctWord: w },
+                                              ),
+                                            },
+                                      ),
+                                    };
+                                    setPreviewLesson(updated);
+                                    onUpdateLesson(updated);
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                                    isRight
+                                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                                      : 'bg-white border-slate-200 text-slate-700 hover:border-emerald-400'
+                                  }`}
+                                >
+                                  {isRight ? `✓ ${w}` : w}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <p className="text-emerald-800 pt-0.5">
+                          <strong>الإجابة المعتمدة:</strong> {getQuestionAnswerSummary(q)}
                         </p>
                       </div>
                     ))}

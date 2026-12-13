@@ -1,5 +1,6 @@
-import { createInitialAppState, DEMO_LESSONS } from '../data/demoData';
-import type { AppState } from '../types';
+import { createInitialAppState, DEMO_LESSONS, getQuestionAnswerSummary } from '../data/demoData';
+import { auditAndFixLesson } from './questionAuditor';
+import type { AppState, Lesson, Question } from '../types';
 
 const LS_KEY = 'shatir_exam_pwa_state_v1';
 const IDB_NAME = 'shatir_offline_db';
@@ -51,13 +52,93 @@ export async function readFromIndexedDB(): Promise<AppState | null> {
       const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
       req.onsuccess = () => {
         const val = req.result as AppState | undefined;
-        resolve(val && Array.isArray(val.children) && Array.isArray(val.lessons) ? val : null);
+        resolve(
+          val && Array.isArray(val.children) && Array.isArray(val.lessons)
+            ? sanitizeAndAuditAppState(val)
+            : null,
+        );
       };
       req.onerror = () => resolve(null);
     } catch {
       resolve(null);
     }
   });
+}
+
+export function sanitizeAndAuditAppState(parsed: AppState): AppState {
+  const demoMap = new Map(DEMO_LESSONS.map((d) => [d.id, d]));
+
+  // Track any question ID whose answer key was repaired so we remove false-positive weakness entries!
+  const repairedQuestionMap = new Map<string, Question>();
+
+  const upgradedLessons: Lesson[] = parsed.lessons.map((l) => {
+    const freshDemo = l.isDemo ? demoMap.get(l.id) : undefined;
+    const mergedLesson = freshDemo
+      ? {
+          ...freshDemo,
+          ...l,
+          storyHook: freshDemo.storyHook,
+          interactiveSlides: freshDemo.interactiveSlides,
+        }
+      : l;
+
+    const audited = auditAndFixLesson(mergedLesson);
+    audited.stages.forEach((st, sIdx) => {
+      st.questions.forEach((aq, qIdx) => {
+        const origQ = mergedLesson.stages[sIdx]?.questions[qIdx];
+        if (
+          origQ &&
+          (origQ.correctIndex !== aq.correctIndex ||
+            origQ.correctWord !== aq.correctWord ||
+            origQ.isTrue !== aq.isTrue)
+        ) {
+          repairedQuestionMap.set(aq.id, aq);
+        }
+      });
+    });
+
+    return audited;
+  });
+
+  const existingIds = new Set(upgradedLessons.map((l) => l.id));
+  const missingDemoLessons = DEMO_LESSONS.filter((d) => !existingIds.has(d.id));
+  const allLessons = [...upgradedLessons, ...missingDemoLessons];
+
+  // Clean children's weakness banks if a question was previously broken and just got repaired!
+  const cleanedChildren = parsed.children.map((child) => {
+    if (!child.weaknesses || repairedQuestionMap.size === 0) return child;
+    const nextWeaknesses = { ...child.weaknesses };
+    let changed = false;
+    for (const [qId, fixedQ] of repairedQuestionMap.entries()) {
+      if (nextWeaknesses[qId]) {
+        // Remove the unfair false-positive mistake caused by the old buggy index!
+        delete nextWeaknesses[qId];
+        changed = true;
+      } else {
+        void fixedQ;
+      }
+    }
+    // Also refresh correctAnswerSummary on remaining weaknesses from audited questions
+    for (const w of Object.values(nextWeaknesses)) {
+      const lesson = allLessons.find((l) => l.id === w.lessonId);
+      const q = lesson?.stages.flatMap((s) => s.questions).find((item) => item.id === w.questionId);
+      if (q) {
+        const freshSummary = getQuestionAnswerSummary(q);
+        if (freshSummary !== w.correctAnswerSummary) {
+          nextWeaknesses[w.questionId] = { ...w, correctAnswerSummary: freshSummary };
+          changed = true;
+        }
+      }
+    }
+    return changed ? { ...child, weaknesses: nextWeaknesses } : child;
+  });
+
+  return {
+    ...createInitialAppState(),
+    ...parsed,
+    children: cleanedChildren,
+    lessons: allLessons,
+  };
 }
 
 export function loadInitialStateSync(): AppState {
@@ -69,18 +150,7 @@ export function loadInitialStateSync(): AppState {
     if (raw) {
       const parsed = JSON.parse(raw) as AppState;
       if (parsed && Array.isArray(parsed.children) && Array.isArray(parsed.lessons)) {
-        const demoMap = new Map(DEMO_LESSONS.map((d) => [d.id, d]));
-        const upgradedLessons = parsed.lessons.map((l) => {
-          const freshDemo = l.isDemo ? demoMap.get(l.id) : undefined;
-          return freshDemo ? { ...freshDemo, ...l, storyHook: freshDemo.storyHook, interactiveSlides: freshDemo.interactiveSlides } : l;
-        });
-        const existingIds = new Set(upgradedLessons.map((l) => l.id));
-        const missingDemoLessons = DEMO_LESSONS.filter((d) => !existingIds.has(d.id));
-        return {
-          ...createInitialAppState(),
-          ...parsed,
-          lessons: [...upgradedLessons, ...missingDemoLessons],
-        };
+        return sanitizeAndAuditAppState(parsed);
       }
     }
   } catch {

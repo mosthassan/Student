@@ -17,6 +17,11 @@ import {
 import type { ChildProfile, Lesson, Question, Stage } from '../types';
 import { COMPANION_IMAGE, CUTE_STICKERS } from '../data/demoData';
 import {
+  auditAndFixQuestion,
+  formatExplanationForAttempt,
+  normalizeArabicForMatch,
+} from '../lib/questionAuditor';
+import {
   playCorrectSound,
   playGentleWrongSound,
   playSparkleSound,
@@ -135,7 +140,10 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
   const hasCalledFinishRef = useRef(false);
 
   const currentItem = queue[currentIdx];
-  const currentQ = currentItem?.question;
+  const currentQ = useMemo(
+    () => (currentItem?.question ? auditAndFixQuestion(currentItem.question) : undefined),
+    [currentItem],
+  );
 
   // Deterministic shuffled right column per question index for matching
   const rightOrder = useMemo(() => {
@@ -263,7 +271,8 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
   const handleSelectWord = (word: string, idx: number) => {
     if (answered || !currentQ || eliminatedIndices.includes(idx)) return;
     setSelectedWord(word);
-    const correct = word.trim() === (currentQ.correctWord || '').trim();
+    const correct =
+      normalizeArabicForMatch(word) === normalizeArabicForMatch(currentQ.correctWord || '');
     finalizeQuestion(correct);
   };
 
@@ -306,7 +315,10 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
     } else if (currentQ.type === 'fill_blank' && currentQ.wordBank) {
       const wrongIndices = currentQ.wordBank
         .map((w, i) => ({ w, i }))
-        .filter(({ w }) => w.trim() !== (currentQ.correctWord || '').trim())
+        .filter(
+          ({ w }) =>
+            normalizeArabicForMatch(w) !== normalizeArabicForMatch(currentQ.correctWord || ''),
+        )
         .map(({ i }) => i);
       const toRemove = shuffleIndices(wrongIndices.length)
         .slice(0, Math.min(2, wrongIndices.length - 1))
@@ -792,7 +804,9 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     {currentQ.wordBank.map((word, idx) => {
                       const isEliminated = eliminatedIndices.includes(idx);
-                      const isCorrectWord = word.trim() === (currentQ.correctWord || '').trim();
+                      const isCorrectWord =
+                        normalizeArabicForMatch(word) ===
+                        normalizeArabicForMatch(currentQ.correctWord || '');
                       const isSelected = selectedWord === word;
 
                       let style =
@@ -977,6 +991,22 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
                       : 'لا بأس أبداً — لنتعلمها معاً الآن!'}
                   </h3>
 
+                  {!isCurrentCorrect &&
+                    (currentQ.type === 'mcq' || currentQ.type === 'story') &&
+                    currentQ.options && (
+                      <p className="mt-1.5 text-sm sm:text-base font-bold text-emerald-900">
+                        الإجابة الصحيحة هي: «{currentQ.options[currentQ.correctIndex ?? 0]}»
+                      </p>
+                    )}
+
+                  {!isCurrentCorrect &&
+                    currentQ.type === 'fill_blank' &&
+                    currentQ.correctWord && (
+                      <p className="mt-1.5 text-sm sm:text-base font-bold text-emerald-900">
+                        الكلمة الصحيحة هي: «{currentQ.correctWord}»
+                      </p>
+                    )}
+
                   {currentQ.type === 'true_false_fix' && currentQ.correctedStatement && (
                     <p className="mt-1.5 text-sm sm:text-base font-bold">
                       المعلومة الصحيحة: {currentQ.correctedStatement}
@@ -984,7 +1014,7 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
                   )}
 
                   <p className="mt-1.5 text-sm sm:text-base leading-relaxed opacity-95">
-                    {currentQ.explanation}
+                    {formatExplanationForAttempt(currentQ.explanation, isCurrentCorrect)}
                   </p>
 
                   {!isCurrentCorrect && (

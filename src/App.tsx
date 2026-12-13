@@ -23,7 +23,8 @@ import type {
   RewardItem,
 } from './types';
 import { getQuestionAnswerSummary } from './data/demoData';
-import { loadInitialStateSync, persistState, readFromIndexedDB } from './lib/storage';
+import { auditAndFixLesson } from './lib/questionAuditor';
+import { loadInitialStateSync, persistState, readFromIndexedDB, sanitizeAndAuditAppState } from './lib/storage';
 import { playRewardSound, playSparkleSound, playTapSound, stopSpeaking } from './lib/audio';
 import { AvatarImage } from './components/AvatarImage';
 import {
@@ -81,7 +82,7 @@ export default function App() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { ok?: boolean; lessons?: Lesson[] } | null) => {
         if (!active || !data?.ok || !Array.isArray(data.lessons)) return;
-        const remoteLessons = data.lessons;
+        const remoteLessons = data.lessons.map(auditAndFixLesson);
         setState((prev) => {
           const existingIds = new Set(prev.lessons.map((l) => l.id));
           const missingFromLocal = remoteLessons.filter((rl) => !existingIds.has(rl.id));
@@ -354,11 +355,23 @@ export default function App() {
           onExit={() => setView(activeChild ? 'child_home' : 'profiles')}
           onOpenAdmin={() => setView('admin')}
           onAddLesson={(lesson) => {
-            setState((prev) => ({ ...prev, lessons: [lesson, ...prev.lessons] }));
+            const audited = auditAndFixLesson(lesson);
+            setState((prev) => ({ ...prev, lessons: [audited, ...prev.lessons] }));
             void fetch('/api/shared-lessons', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'upsert', lesson }),
+              body: JSON.stringify({ action: 'upsert', lesson: audited }),
+            }).catch(() => {});
+          }}
+          onUpdateLesson={(updatedLesson) => {
+            setState((prev) => ({
+              ...prev,
+              lessons: prev.lessons.map((l) => (l.id === updatedLesson.id ? updatedLesson : l)),
+            }));
+            void fetch('/api/shared-lessons', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'upsert', lesson: updatedLesson }),
             }).catch(() => {});
           }}
           onDeleteLesson={(lessonId) => {
@@ -406,7 +419,7 @@ export default function App() {
           onAddChild={handleAddChild}
           onDeleteChild={handleDeleteChild}
           onUpdatePin={(newPin) => setState((prev) => ({ ...prev, parentPin: newPin }))}
-          onImportState={(imported) => setState(imported)}
+          onImportState={(imported) => setState(sanitizeAndAuditAppState(imported))}
           onLaunchFixationForChild={(childId) => {
             setState((prev) => ({ ...prev, activeChildId: childId }));
             setView('fixation_quiz');

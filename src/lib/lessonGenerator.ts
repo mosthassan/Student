@@ -1,4 +1,5 @@
 import type { GradeLevel, InteractiveSlide, Lesson, Question, Stage } from '../types.js';
+import { auditAndFixQuestion, auditAndFixSlide } from './questionAuditor.js';
 
 export interface UploadedImage {
   data: string;
@@ -18,9 +19,9 @@ export interface GenerateLessonInput {
 }
 
 export const DEFAULT_GEMINI_MODELS = [
-  'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
   'gemini-2.5-flash',
 ] as const;
 
@@ -43,6 +44,7 @@ export const LESSON_JSON_REST_SCHEMA = {
           'memoryTrick',
           'checkQuestion',
           'checkOptions',
+          'checkCorrectAnswer',
           'checkCorrectIndex',
         ],
         properties: {
@@ -56,6 +58,7 @@ export const LESSON_JSON_REST_SCHEMA = {
             type: 'ARRAY',
             items: { type: 'STRING' },
           },
+          checkCorrectAnswer: { type: 'STRING' },
           checkCorrectIndex: { type: 'INTEGER' },
         },
       },
@@ -86,6 +89,7 @@ export const LESSON_JSON_REST_SCHEMA = {
                   type: 'ARRAY',
                   items: { type: 'STRING' },
                 },
+                correctAnswer: { type: 'STRING' },
                 correctIndex: { type: 'INTEGER' },
                 isTrue: { type: 'BOOLEAN' },
                 correctedStatement: { type: 'STRING' },
@@ -187,6 +191,8 @@ export function sanitizeGeneratedLesson(
             explanation: String(q.explanation || 'معلومة رائعة ومهمة للامتحان!').trim(),
           };
 
+          const rawCorrectAnswer = String(q.correctAnswer || '').trim();
+
           if (type === 'mcq' || type === 'story') {
             const opts = Array.isArray(q.options)
               ? q.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 4)
@@ -196,12 +202,13 @@ export function sanitizeGeneratedLesson(
             const ci = Number.isFinite(rawIdx)
               ? Math.min(Math.max(0, Math.trunc(rawIdx)), opts.length - 1)
               : 0;
-            return {
+            const built = {
               ...base,
               ...(type === 'story' ? { storyContext: String(q.storyContext || '').trim() } : {}),
               options: opts,
               correctIndex: ci,
             } as Question;
+            return auditAndFixQuestion(built, rawCorrectAnswer);
           }
 
           if (type === 'true_false_fix') {
@@ -209,17 +216,18 @@ export function sanitizeGeneratedLesson(
               typeof q.isTrue === 'boolean'
                 ? q.isTrue
                 : String(q.isTrue).toLowerCase() === 'true';
-            return {
+            const built = {
               ...base,
               isTrue,
               correctedStatement: String(
                 q.correctedStatement || q.explanation || prompt,
               ).trim(),
             } as Question;
+            return auditAndFixQuestion(built, rawCorrectAnswer);
           }
 
           if (type === 'fill_blank') {
-            let correctWord = String(q.correctWord || '').trim();
+            let correctWord = String(q.correctWord || rawCorrectAnswer || '').trim();
             let wordBank = Array.isArray(q.wordBank)
               ? q.wordBank.map((w) => String(w).trim()).filter(Boolean)
               : Array.isArray(q.options)
@@ -243,12 +251,13 @@ export function sanitizeGeneratedLesson(
             }
 
             if (!correctWord || wordBank.length < 2) return null;
-            return {
+            const built = {
               ...base,
               sentenceWithBlank: sentence,
               correctWord,
               wordBank: wordBank.slice(0, 4),
             } as Question;
+            return auditAndFixQuestion(built, rawCorrectAnswer);
           }
 
           if (type === 'matching') {
@@ -265,10 +274,11 @@ export function sanitizeGeneratedLesson(
                   .slice(0, 4)
               : [];
             if (pairs.length < 2) return null;
-            return {
+            const built = {
               ...base,
               pairs,
             } as Question;
+            return auditAndFixQuestion(built);
           }
 
           return null;
@@ -308,7 +318,7 @@ export function sanitizeGeneratedLesson(
         ? Math.min(Math.max(0, Math.trunc(rawCi)), checkOptions.length - 1)
         : 0;
 
-      return {
+      const builtSlide: InteractiveSlide = {
         id: `slide_${now}_${idx}`,
         emoji: String(sl.emoji || '✨').trim().slice(0, 4) || '✨',
         title,
@@ -319,6 +329,7 @@ export function sanitizeGeneratedLesson(
         checkOptions,
         checkCorrectIndex,
       };
+      return auditAndFixSlide(builtSlide, String(sl.checkCorrectAnswer || '').trim());
     })
     .filter((item): item is InteractiveSlide => Boolean(item));
 
@@ -427,15 +438,17 @@ export function buildLessonPromptAndParts(input: GenerateLessonInput) {
      * storyExplanation: شرح مبسّط وسلس جداً من جملتين إلى 3 جمل يوصل المعلومة لعقل الطفل بوضوح تام.
      * realLifeExample: مثال واقعي ملموس من حياة الطفل اليومية أو تشبيه ذكي يقرّب الفكرة.
      * memoryTrick: «شفرة الحفظ الذكية» — جملة إيقاعية قصيرة أو رابط ذهني ذكي لا يُنسى في الامتحان!
-     * checkQuestion + checkOptions (خياران أو 3 خيارات قصيرة) + checkCorrectIndex: سؤال تفاعلي خاطف وسهل جداً في نهاية الشريحة ليشعر الطفل بلذة الفهم الفوري!
-4. **محطات اللعب والتثبيت (stages):**
+     * checkQuestion + checkOptions (خياران أو 3 خيارات قصيرة) + checkCorrectAnswer (النص الحرفي الدقيق للخيار الصحيح من داخل checkOptions) + checkCorrectIndex: سؤال تفاعلي خاطف وسهل جداً في نهاية الشريحة.
+4. **محطات اللعب والتثبيت (stages) — دقة علمية ورياضية 100% بلا أي خطأ:**
    - قسّم الأسئلة إلى محطات قصيرة (${desiredStages} مرحلة أو أكثر حسب حجم المحتوى، في كل مرحلة 5 إلى 7 أسئلة) تغطي كل الدرس/ورقة المراجعة.
+   - **قاعدة الدقة الصارمة (مهم جداً):** في أسئلة الرياضيات أو العلوم أو النحو، احسب الناتج وتحقّق منه مرتين قبل كتابة الخيارات! في mcq و story يجب أن تكتب النص الحرفي للإجابة الصحيحة في حقل \`correctAnswer\` مطابقاً تماماً لأحد عناصر \`options\`، وتأكد أن \`correctIndex\` (يبدأ من 0) يشير إلى نفس ذلك العنصر بالضبط، وأن \`explanation\` يذكر نفس هذه الإجابة بلا أي تناقض!
+   - لا تبدأ \`explanation\` بكلمات تهنئة مثل "رائع!" أو "أحسنت!" بل اكتب التفسير العلمي/التعليمي الواضح مباشرة (مثل: "ناتج جمع 5 + 4 يساوي 9 لأننا نضيف 4 خطوات بعد الرقم 5.").
    - نوّع أنماط اللعب داخل كل مرحلة بين:
-     * mcq: اختيار من متعدد (4 خيارات في options و correctIndex من 0 لـ 3)
-     * true_false_fix: صح أو خطأ (isTrue + correctedStatement المصوّبة الكاملة)
-     * fill_blank: جملة بها ___ في sentenceWithBlank + correctWord + wordBank (4 كلمات بينها correctWord)
-     * matching: 3 أزواج قصيرة في pairs ({left, right})
-     * story: موقف قصصي ممتع من سطرين في storyContext + سؤال + 4 خيارات في options + correctIndex
+     * mcq: اختيار من متعدد (4 خيارات مختلفة تماماً في options + correctAnswer النصي المطابق + correctIndex من 0 لـ 3)
+     * true_false_fix: صح أو خطأ (تأكد 100% هل العبارة في prompt صحيحة أم خاطئة علمياً واضبط isTrue بدقة + correctedStatement المصوّبة الكاملة)
+     * fill_blank: جملة بها ___ في sentenceWithBlank + correctWord + wordBank (4 كلمات مختلفة بينها correctWord حرفياً)
+     * matching: 3 أزواج قصيرة ومختلفة في pairs ({left, right}) بحيث يكون لكل عنصر إجابة واحدة واضحة غير ملتبسة
+     * story: موقف قصصي ممتع من سطرين في storyContext + سؤال + 4 خيارات في options + correctAnswer النصي المطابق + correctIndex
 5. لكل سؤال في المحطات: اكتب rephrasedPrompt (صياغة ثانية ذكية لصندوق التثبيت عند الخطأ) و hint ذكي و explanation مشجع ومبهج.
 6. أخرج كائن JSON صالحاً فقط دون أي نص إضافي.`;
 
@@ -500,13 +513,13 @@ async function callGeminiRestSingleModel(params: {
 
     const generationConfig: Record<string, unknown> = {
       responseMimeType: 'application/json',
-      temperature: 0.35,
+      temperature: 0.15,
       ...(params.useSchema ? { responseSchema: LESSON_JSON_REST_SCHEMA } : {}),
     };
 
-    // Disable heavy extended thinking on 2.5+ models so lesson JSON returns in 3-6 seconds instead of 40s!
+    // Keep a small fast thinking budget (512 tokens) on 2.5+ models so math/logic verification is 100% accurate while still returning in ~4s!
     if (params.modelName.includes('2.5')) {
-      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      generationConfig.thinkingConfig = { thinkingBudget: 512 };
     }
 
     const res = await fetch(endpoint, {
