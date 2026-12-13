@@ -1,4 +1,4 @@
-import type { GradeLevel, Lesson, Question, Stage } from '../types.js';
+import type { GradeLevel, InteractiveSlide, Lesson, Question, Stage } from '../types.js';
 
 export interface UploadedImage {
   data: string;
@@ -26,10 +26,40 @@ export const DEFAULT_GEMINI_MODELS = [
 
 export const LESSON_JSON_REST_SCHEMA = {
   type: 'OBJECT',
-  required: ['title', 'summary', 'keyFacts', 'stages'],
+  required: ['title', 'summary', 'storyHook', 'interactiveSlides', 'keyFacts', 'stages'],
   properties: {
     title: { type: 'STRING' },
     summary: { type: 'STRING' },
+    storyHook: { type: 'STRING' },
+    interactiveSlides: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        required: [
+          'emoji',
+          'title',
+          'storyExplanation',
+          'realLifeExample',
+          'memoryTrick',
+          'checkQuestion',
+          'checkOptions',
+          'checkCorrectIndex',
+        ],
+        properties: {
+          emoji: { type: 'STRING' },
+          title: { type: 'STRING' },
+          storyExplanation: { type: 'STRING' },
+          realLifeExample: { type: 'STRING' },
+          memoryTrick: { type: 'STRING' },
+          checkQuestion: { type: 'STRING' },
+          checkOptions: {
+            type: 'ARRAY',
+            items: { type: 'STRING' },
+          },
+          checkCorrectIndex: { type: 'INTEGER' },
+        },
+      },
+    },
     keyFacts: {
       type: 'ARRAY',
       items: { type: 'STRING' },
@@ -258,19 +288,113 @@ export function sanitizeGeneratedLesson(
     throw new Error('تعذر استخراج أسئلة صالحة من المحتوى المرفق. يرجى التأكد من وضوح النص أو الصورة.');
   }
 
+  const keyFacts = Array.isArray(parsed.keyFacts)
+    ? parsed.keyFacts.map((f: unknown) => String(f).trim()).filter(Boolean)
+    : [];
+
+  const rawSlides = Array.isArray(parsed.interactiveSlides) ? parsed.interactiveSlides : [];
+  let sanitizedSlides: InteractiveSlide[] = rawSlides
+    .map((slItem: unknown, idx: number) => {
+      const sl = (slItem || {}) as Record<string, unknown>;
+      const title = String(sl.title || '').trim();
+      const storyExplanation = String(sl.storyExplanation || '').trim();
+      if (!title || !storyExplanation) return null;
+      const opts = Array.isArray(sl.checkOptions)
+        ? sl.checkOptions.map((o) => String(o).trim()).filter(Boolean).slice(0, 3)
+        : [];
+      const checkOptions = opts.length >= 2 ? opts : ['نعم، فهمت الفكرة!', 'تحتاج تركيزاً بسيطاً'];
+      const rawCi = Number(sl.checkCorrectIndex);
+      const checkCorrectIndex = Number.isFinite(rawCi)
+        ? Math.min(Math.max(0, Math.trunc(rawCi)), checkOptions.length - 1)
+        : 0;
+
+      return {
+        id: `slide_${now}_${idx}`,
+        emoji: String(sl.emoji || '✨').trim().slice(0, 4) || '✨',
+        title,
+        storyExplanation,
+        realLifeExample: String(sl.realLifeExample || 'نلاحظ هذا في حياتنا اليومية باستمرار.').trim(),
+        memoryTrick: String(sl.memoryTrick || title).trim(),
+        checkQuestion: String(sl.checkQuestion || `ما أهم ما تعلّمناه في «${title}»؟`).trim(),
+        checkOptions,
+        checkCorrectIndex,
+      };
+    })
+    .filter((item): item is InteractiveSlide => Boolean(item));
+
+  if (sanitizedSlides.length === 0) {
+    sanitizedSlides = buildFallbackInteractiveSlides(sanitizedStages, keyFacts, meta.subject, now);
+  }
+
+  const resolvedTitle =
+    (meta.lessonTitle || '').trim() || String(parsed.title || `مراجعة ${meta.subject}`).trim();
+
   return {
     id: `lesson_${now}`,
-    title: (meta.lessonTitle || '').trim() || String(parsed.title || `مراجعة ${meta.subject}`).trim(),
+    title: resolvedTitle,
     subject: meta.subject,
     grade: Math.min(5, Math.max(2, Math.trunc(meta.grade))) as GradeLevel,
     summary: String(parsed.summary || '').trim(),
-    keyFacts: Array.isArray(parsed.keyFacts)
-      ? parsed.keyFacts.map((f: unknown) => String(f).trim()).filter(Boolean)
-      : [],
+    storyHook:
+      String(parsed.storyHook || '').trim() ||
+      `هيا ننطلق مع الرفيق «نُور» في مغامرة مشوّقة لاكتشاف أسرار «${resolvedTitle}» خطوة بخطوة بطريقة سهلة لا تُنسى!`,
+    interactiveSlides: sanitizedSlides,
+    keyFacts,
     stages: sanitizedStages,
     createdAt: new Date().toISOString(),
     isDemo: false,
   };
+}
+
+export function buildFallbackInteractiveSlides(
+  stages: Stage[],
+  keyFacts: string[],
+  subject: string,
+  seed = Date.now(),
+): InteractiveSlide[] {
+  const emojis = ['🌟', '💡', '🚀', '🌸', '🔮'];
+  const allQuestions = stages.flatMap((s) => s.questions);
+  const count = Math.min(4, Math.max(2, keyFacts.length || allQuestions.length));
+  const slides: InteractiveSlide[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const fact = keyFacts[i] || allQuestions[i]?.explanation || allQuestions[i]?.prompt || '';
+    const q = allQuestions[i];
+    if (!fact && !q) continue;
+
+    let checkQuestion = `هل تذكّرت هذه الفكرة الذهبية في ${subject}؟`;
+    let checkOptions = ['نعم، أصبحت واضحة تماماً!', 'سأقرأ المثال مرة ثانية'];
+    let checkCorrectIndex = 0;
+
+    if (q && (q.type === 'mcq' || q.type === 'story') && q.options && q.options.length >= 2) {
+      checkQuestion = q.prompt;
+      const ans = q.options[q.correctIndex ?? 0];
+      const wrong = q.options.find((_, idx) => idx !== (q.correctIndex ?? 0)) || 'خيار آخر';
+      checkOptions = i % 2 === 0 ? [ans, wrong] : [wrong, ans];
+      checkCorrectIndex = checkOptions.indexOf(ans);
+    } else if (q && q.type === 'fill_blank' && q.correctWord && q.wordBank) {
+      checkQuestion = q.sentenceWithBlank
+        ? q.sentenceWithBlank.replace('___', '......')
+        : q.prompt;
+      const wrong = q.wordBank.find((w) => w !== q.correctWord) || 'كلمة أخرى';
+      checkOptions = i % 2 === 0 ? [q.correctWord, wrong] : [wrong, q.correctWord];
+      checkCorrectIndex = checkOptions.indexOf(q.correctWord);
+    }
+
+    slides.push({
+      id: `slide_fb_${seed}_${i}`,
+      emoji: emojis[i % emojis.length],
+      title: `الفكرة الذهبية ${i + 1}`,
+      storyExplanation: fact || q?.explanation || '',
+      realLifeExample: q?.hint || `تذكّر هذه القاعدة دائماً عندما تراجع درس ${subject}.`,
+      memoryTrick: (fact || q?.explanation || '').split(/[.،]/)[0] || 'مفتاح التفوق السريع!',
+      checkQuestion,
+      checkOptions,
+      checkCorrectIndex: Math.max(0, checkCorrectIndex),
+    });
+  }
+
+  return slides;
 }
 
 export function buildLessonPromptAndParts(input: GenerateLessonInput) {
@@ -289,21 +413,31 @@ export function buildLessonPromptAndParts(input: GenerateLessonInput) {
     Math.max(1, Number(input.stageCount) || (sourceText.length > 900 || images.length > 1 ? 2 : 1)),
   );
 
-  const systemInstruction = `أنت خبير تصميم مناهج وألعاب تعليمية ممتعة للأطفال والبنات باللغة العربية.
-حول محتوى المراجعة المرفق (سواء كان ورقة أسئلة امتحان جاهزة أو نص درس أو صورة ورقة مراجعة) إلى حزمة ألعاب مراجعة تفاعلية بصيغة JSON فقط وبسرعة وإيجاز.
+  const systemInstruction = `أنت معلم مبدع ومصمم تجارب تعليمية تفاعلية للأطفال باللغة العربية (EdTech Storyteller & Game Designer).
+مهمتك تحويل أي درس أو ورقة مراجعة يضيفها الوالدان إلى **رحلة تعليمية تفاعلية مذهلة** تشرح وتبسّط المعلومة للطفل أولاً بأسلوب قصصي مشوّق يحبّبه في التعلم، ثم تختبره بألعاب ممتعة تثبّت المعلومة 100%.
 
-قواعد صارمة جداً لأسبوع الامتحانات:
-1. إذا كان المحتوى المرفق عبارة عن (أسئلة مراجعة أو بنك أسئلة محددة للامتحان): التزم بتغطية **جميع الأسئلة المرفقة دون إهمال أي سؤال منها**! حوّل كل سؤال في الورقة إلى لعبة تفاعلية جذابة مع الحفاظ على الإجابة الدقيقة من منهجهم، ولا تخرج عن المطلوب في ورقة المراجعة.
-2. المستوى والأسلوب: ${gradeStyle} استخدم عبارات تشجيعية لطيفة ومبهجة في explanation (مثل: رائعة يا نجمة!، إجابة ذكية كالفراشة!، بارك الله فيكِ!).
-3. قسّم الأسئلة إلى محطات قصيرة (${desiredStages} مرحلة أو أكثر حسب عدد الأسئلة المرفقة بحيث تضم كل مرحلة 5 إلى 7 أسئلة) حتى تغطي ورقة المراجعة بالكامل بدون ملل.
-4. نوّع أنماط اللعب داخل كل مرحلة بين:
-   - mcq: اختيار من متعدد (4 خيارات في options و correctIndex من 0 لـ 3)
-   - true_false_fix: صح أو خطأ (isTrue + correctedStatement المصوّبة الكاملة)
-   - fill_blank: جملة بها ___ في sentenceWithBlank + correctWord + wordBank (4 كلمات بينها correctWord)
-   - matching: 3 أزواج قصيرة في pairs ({left, right})
-   - story: موقف لطيف من سطرين في storyContext (بأسماء محببة للأطفال مثل مريم، سارة، ليلى، نور) + سؤال + 4 خيارات في options + correctIndex
-5. لكل سؤال: اكتب rephrasedPrompt (صياغة ثانية ذكية لنفس السؤال لإعادته في صندوق التثبيت عند الخطأ) و hint ذكي و explanation مشجع.
-6. أخرج JSON صالحاً فقط دون أي شرح إضافي.`;
+قواعد صارمة لبناء الدرس التفاعلي:
+1. الالتزام الكامل بمنهج الطفل المرفق: غطِّ جميع المفاهيم أو الأسئلة المرفقة في النص أو الصور بدقة دون إهمال أي نقطة مهمة.
+2. المستوى والأسلوب: ${gradeStyle} استخدم لغة دافئة ومبهجة وتشبيهات ذكية قريبة من خيال الأطفال.
+3. **رحلة الفهم والشرح التفاعلي (storyHook + interactiveSlides):**
+   - اكتب في storyHook مدخلاً تشويقياً لطيفاً من جملة أو جملتين يثير فضول الطفل للدرس.
+   - أنشئ في interactiveSlides من 3 إلى 4 شرائح شرح تفاعلية متدرجة تبسّط أفكار الدرس الأساسية قبل الاختبار، بحيث تحتوي كل شريحة على:
+     * emoji: رمز تعبيري معبّر وجذاب (مثل 🌱، 💡، 🕌، 🦋، ⚡).
+     * title: عنوان قصير مشوّق للفكرة.
+     * storyExplanation: شرح مبسّط وسلس جداً من جملتين إلى 3 جمل يوصل المعلومة لعقل الطفل بوضوح تام.
+     * realLifeExample: مثال واقعي ملموس من حياة الطفل اليومية أو تشبيه ذكي يقرّب الفكرة.
+     * memoryTrick: «شفرة الحفظ الذكية» — جملة إيقاعية قصيرة أو رابط ذهني ذكي لا يُنسى في الامتحان!
+     * checkQuestion + checkOptions (خياران أو 3 خيارات قصيرة) + checkCorrectIndex: سؤال تفاعلي خاطف وسهل جداً في نهاية الشريحة ليشعر الطفل بلذة الفهم الفوري!
+4. **محطات اللعب والتثبيت (stages):**
+   - قسّم الأسئلة إلى محطات قصيرة (${desiredStages} مرحلة أو أكثر حسب حجم المحتوى، في كل مرحلة 5 إلى 7 أسئلة) تغطي كل الدرس/ورقة المراجعة.
+   - نوّع أنماط اللعب داخل كل مرحلة بين:
+     * mcq: اختيار من متعدد (4 خيارات في options و correctIndex من 0 لـ 3)
+     * true_false_fix: صح أو خطأ (isTrue + correctedStatement المصوّبة الكاملة)
+     * fill_blank: جملة بها ___ في sentenceWithBlank + correctWord + wordBank (4 كلمات بينها correctWord)
+     * matching: 3 أزواج قصيرة في pairs ({left, right})
+     * story: موقف قصصي ممتع من سطرين في storyContext + سؤال + 4 خيارات في options + correctIndex
+5. لكل سؤال في المحطات: اكتب rephrasedPrompt (صياغة ثانية ذكية لصندوق التثبيت عند الخطأ) و hint ذكي و explanation مشجع ومبهج.
+6. أخرج كائن JSON صالحاً فقط دون أي نص إضافي.`;
 
   const parts: Array<{ text?: string; inline_data?: { mime_type: string; data: string } }> = [];
 
@@ -781,13 +915,17 @@ export function generateLessonLocallyInstant(input: {
     baseFacts[0].split(/\s+/).slice(0, 5).join(' ') ||
     `مراجعة ${input.subject}`;
 
+  const keyFacts = baseFacts.slice(0, 4);
+
   return {
     id: `lesson_${now}`,
     title: inferredTitle,
     subject: input.subject,
     grade,
-    summary: `مراجعة تفاعلية سريعة في مادة ${input.subject} مستخلصة مباشرة من النص المرفق لتثبيت أهم المعلومات.`,
-    keyFacts: baseFacts.slice(0, 4),
+    summary: `رحلة تعليمية تفاعلية في مادة ${input.subject} تشرح أهم الأفكار بأسلوب مبسّط ثم تثبّتها بالألعاب.`,
+    storyHook: `مرحباً بك في مغامرة «${inferredTitle}»! تعالَ نكتشف أسرار الدرس خطوة بخطوة مع الرفيق نُور ثم ننطلق لتحدي النجوم!`,
+    interactiveSlides: buildFallbackInteractiveSlides(stages, keyFacts, input.subject, now),
+    keyFacts,
     stages,
     createdAt: new Date().toISOString(),
     isDemo: false,

@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Sparkles,
   Star,
+  Target,
   Volume2,
   Zap,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ interface ChildHomeProps {
   onStartFixation: () => void;
   onOpenRewards: () => void;
   onUnlockAllLessons?: () => void;
+  onClaimDailyQuest?: (questId: string, bonusStars: number) => void;
 }
 
 const WEEK_DAYS = [
@@ -48,6 +50,7 @@ export const ChildHome: React.FC<ChildHomeProps> = ({
   onStartFixation,
   onOpenRewards,
   onUnlockAllLessons,
+  onClaimDailyQuest,
 }) => {
   const isYounger = child.grade <= 3;
   const isGirlAvatar = child.avatarId === 'scientist_girl' || child.avatarId === 'artist_girl' || child.themeStyle === 'princess';
@@ -114,6 +117,47 @@ export const ChildHome: React.FC<ChildHomeProps> = ({
     const ids = new Set(child.stickers || []);
     return CUTE_STICKERS.filter((s) => ids.has(s.id));
   }, [child.stickers]);
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const claimedToday = useMemo(
+    () => (child.dailyQuestsDate === todayStr ? child.claimedDailyQuests || [] : []),
+    [child.dailyQuestsDate, child.claimedDailyQuests, todayStr],
+  );
+  const stagesCompletedToday = useMemo(
+    () =>
+      Object.values(child.completedStages).filter((s) =>
+        s.completedAt.startsWith(todayStr),
+      ).length,
+    [child.completedStages, todayStr],
+  );
+  const dailyQuests = useMemo(
+    () => [
+      {
+        id: 'quest_story',
+        emoji: '📖',
+        title: 'استكشاف الشرح التفاعلي لدرس',
+        done: (child.exploredLessonIds || []).length >= 1,
+        reward: 8,
+      },
+      {
+        id: 'quest_stage',
+        emoji: '🎯',
+        title: 'إكمال محطة تحدي اليوم',
+        done: stagesCompletedToday >= 1 || completedStagesCount >= 1,
+        reward: 10,
+      },
+      {
+        id: 'quest_accuracy',
+        emoji: '👑',
+        title: 'تحقيق دقة 85% أو تثبيت كل الأخطاء',
+        done:
+          (completedStagesCount >= 1 && unmasteredWeaknesses.length === 0) ||
+          Object.values(child.completedStages).some((s) => s.bestAccuracy >= 85),
+        reward: 12,
+      },
+    ],
+    [child.exploredLessonIds, stagesCompletedToday, completedStagesCount, unmasteredWeaknesses.length, child.completedStages],
+  );
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
@@ -312,6 +356,74 @@ export const ChildHome: React.FC<ChildHomeProps> = ({
               </p>
             )}
           </div>
+        </div>
+      </section>
+
+      {/* Daily Motivation Quests Strip */}
+      <section
+        aria-label="مهام البطل اليومية"
+        className="rounded-3xl bg-white border border-slate-200 p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2">
+            <Target className={`w-5 h-5 ${isGirlAvatar ? 'text-pink-600' : 'text-sky-600'}`} />
+            <h2 className="font-display text-lg font-extrabold text-slate-900">
+              مهام التشجيع اليومية — اربح نجوماً إضافية! 🌟
+            </h2>
+          </div>
+          <span className="text-xs font-bold text-slate-500">
+            أكمل المهام واضغط لاستلام مكافأتك الفورية
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {dailyQuests.map((q) => {
+            const isClaimed = claimedToday.includes(q.id);
+            return (
+              <div
+                key={q.id}
+                className={`rounded-2xl border p-4 flex items-center justify-between gap-3 transition-colors ${
+                  isClaimed
+                    ? 'bg-emerald-50/70 border-emerald-200'
+                    : q.done
+                      ? 'bg-amber-50/80 border-amber-300'
+                      : 'bg-slate-50/70 border-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-white border border-slate-100 flex items-center justify-center text-xl shrink-0">
+                    {q.emoji}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-bold text-xs sm:text-sm text-slate-900 leading-snug">
+                      {q.title}
+                    </p>
+                    <p className="text-xs font-extrabold text-amber-700 mt-0.5 tabular-nums">
+                      +{q.reward} نجوم
+                    </p>
+                  </div>
+                </div>
+
+                {isClaimed ? (
+                  <span className="text-xs font-extrabold text-emerald-700 whitespace-nowrap shrink-0">
+                    تم الاستلام ✓
+                  </span>
+                ) : q.done && onClaimDailyQuest ? (
+                  <button
+                    type="button"
+                    onClick={() => onClaimDailyQuest(q.id, q.reward)}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+                  >
+                    استلم +{q.reward} ⭐
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-bold text-slate-400 whitespace-nowrap shrink-0">
+                    قيد التقدم
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 

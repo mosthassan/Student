@@ -656,7 +656,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               </div>
 
               <p className="text-sm text-slate-500 mb-5">
-                الصق نص الدرس أو أسئلة المراجعة، أو صوّر صفحة من الكتاب ليحوّلها الذكاء الاصطناعي فوراً إلى محطات تفاعلية ملتزمة 100% بالمنهج المرفق.
+                الصق نص الدرس أو صوّر صفحة الكتاب أو ورقة المراجعة، ليحوّلها الذكاء الاصطناعي فوراً إلى <strong>قصة شرح تفاعلية مبسّطة + شفرات حفظ ذكية + ألعاب مراجعة ممتعة</strong> تحبّب طفلك في التعلم.
               </p>
 
               {/* Quick Sample Templates Bar for Instant Testing */}
@@ -1694,6 +1694,32 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             </div>
 
             <div className="p-5 sm:p-6 overflow-y-auto space-y-6">
+              {previewLesson.interactiveSlides && previewLesson.interactiveSlides.length > 0 && (
+                <div className="rounded-2xl bg-purple-50/70 border border-purple-200 p-4 space-y-3">
+                  <h4 className="font-display text-sm font-extrabold text-purple-950">
+                    ✨ رحلة الشرح التفاعلي وشفرات الحفظ ({previewLesson.interactiveSlides.length} شرائح)
+                  </h4>
+                  {previewLesson.storyHook && (
+                    <p className="text-xs sm:text-sm font-bold text-purple-900">
+                      مدخل القصة: {previewLesson.storyHook}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {previewLesson.interactiveSlides.map((sl) => (
+                      <div key={sl.id} className="rounded-xl bg-white border border-purple-100 p-3 text-xs space-y-1">
+                        <p className="font-extrabold text-slate-900">
+                          {sl.emoji} {sl.title}
+                        </p>
+                        <p className="text-slate-700 leading-relaxed">{sl.storyExplanation}</p>
+                        <p className="text-purple-800 font-bold">
+                          🔑 شفرة الحفظ: «{sl.memoryTrick}»
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {previewLesson.keyFacts.length > 0 && (
                 <div className="rounded-2xl bg-sky-50/70 border border-sky-100 p-4">
                   <h4 className="font-display text-sm font-extrabold text-sky-950 mb-2">

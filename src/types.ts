@@ -41,12 +41,26 @@ export interface Stage {
   questions: Question[];
 }
 
+export interface InteractiveSlide {
+  id: string;
+  emoji: string;
+  title: string;
+  storyExplanation: string;
+  realLifeExample: string;
+  memoryTrick: string;
+  checkQuestion: string;
+  checkOptions: string[];
+  checkCorrectIndex: number;
+}
+
 export interface Lesson {
   id: string;
   title: string;
   subject: string;
   grade: GradeLevel;
   summary: string;
+  storyHook?: string;
+  interactiveSlides?: InteractiveSlide[];
   keyFacts: string[];
   stages: Stage[];
   createdAt: string;
@@ -88,6 +102,9 @@ export interface ChildProfile {
   streakDays: number;
   lastActiveDate: string;
   completedStages: Record<string, StageCompletion>;
+  exploredLessonIds?: string[];
+  dailyQuestsDate?: string;
+  claimedDailyQuests?: string[];
   weaknesses: Record<string, WeaknessEntry>;
   badges: string[];
   stickers?: string[];

@@ -69,12 +69,17 @@ export function loadInitialStateSync(): AppState {
     if (raw) {
       const parsed = JSON.parse(raw) as AppState;
       if (parsed && Array.isArray(parsed.children) && Array.isArray(parsed.lessons)) {
-        const existingIds = new Set(parsed.lessons.map((l) => l.id));
+        const demoMap = new Map(DEMO_LESSONS.map((d) => [d.id, d]));
+        const upgradedLessons = parsed.lessons.map((l) => {
+          const freshDemo = l.isDemo ? demoMap.get(l.id) : undefined;
+          return freshDemo ? { ...freshDemo, ...l, storyHook: freshDemo.storyHook, interactiveSlides: freshDemo.interactiveSlides } : l;
+        });
+        const existingIds = new Set(upgradedLessons.map((l) => l.id));
         const missingDemoLessons = DEMO_LESSONS.filter((d) => !existingIds.has(d.id));
         return {
           ...createInitialAppState(),
           ...parsed,
-          lessons: [...parsed.lessons, ...missingDemoLessons],
+          lessons: [...upgradedLessons, ...missingDemoLessons],
         };
       }
     }

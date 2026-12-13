@@ -24,7 +24,7 @@ import type {
 } from './types';
 import { getQuestionAnswerSummary } from './data/demoData';
 import { loadInitialStateSync, persistState, readFromIndexedDB } from './lib/storage';
-import { playRewardSound, playTapSound, stopSpeaking } from './lib/audio';
+import { playRewardSound, playSparkleSound, playTapSound, stopSpeaking } from './lib/audio';
 import { AvatarImage } from './components/AvatarImage';
 import {
   OfflineBanner,
@@ -663,6 +663,21 @@ export default function App() {
                 lessons: prev.lessons.map((l) => ({ ...l, assignedChildIds: undefined })),
               }));
             }}
+            onClaimDailyQuest={(questId, bonusStars) => {
+              playSparkleSound(state.soundEnabled);
+              const todayStr = new Date().toISOString().slice(0, 10);
+              updateChild(activeChild.id, (c) => {
+                const prevClaimed = c.dailyQuestsDate === todayStr ? c.claimedDailyQuests || [] : [];
+                if (prevClaimed.includes(questId)) return c;
+                return {
+                  ...c,
+                  stars: c.stars + bonusStars,
+                  lifetimeStars: c.lifetimeStars + bonusStars,
+                  dailyQuestsDate: todayStr,
+                  claimedDailyQuests: [...prevClaimed, questId],
+                };
+              });
+            }}
           />
         )}
 
@@ -676,6 +691,21 @@ export default function App() {
               playTapSound(state.soundEnabled);
               setSelectedStageId(stageId);
               setView('quiz');
+            }}
+            onCompleteStory={(lessonId, bonusStars) => {
+              updateChild(activeChild.id, (c) => {
+                const explored = new Set(c.exploredLessonIds || []);
+                explored.add(lessonId);
+                const badges = new Set(c.badges);
+                badges.add('مستكشف القصص الذكي');
+                return {
+                  ...c,
+                  stars: c.stars + bonusStars,
+                  lifetimeStars: c.lifetimeStars + bonusStars,
+                  exploredLessonIds: Array.from(explored),
+                  badges: Array.from(badges),
+                };
+              });
             }}
           />
         )}

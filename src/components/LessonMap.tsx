@@ -12,10 +12,13 @@ import {
   Star,
   Volume2,
   VolumeX,
+  Wand2,
 } from 'lucide-react';
 import type { ChildProfile, Lesson } from '../types';
-import { GRADE_LABELS, getQuestionAnswerSummary } from '../data/demoData';
+import { COMPANION_IMAGE, GRADE_LABELS, getQuestionAnswerSummary } from '../data/demoData';
 import { playSparkleSound, playTapSound, speakArabic, stopSpeaking } from '../lib/audio';
+import { AvatarImage } from './AvatarImage';
+import { InteractiveLessonStory } from './InteractiveLessonStory';
 
 interface LessonMapProps {
   child: ChildProfile;
@@ -23,6 +26,7 @@ interface LessonMapProps {
   soundEnabled?: boolean;
   onBack: () => void;
   onStartStage: (stageId: string) => void;
+  onCompleteStory?: (lessonId: string, bonusStars: number) => void;
 }
 
 export const LessonMap: React.FC<LessonMapProps> = ({
@@ -31,6 +35,7 @@ export const LessonMap: React.FC<LessonMapProps> = ({
   soundEnabled = true,
   onBack,
   onStartStage,
+  onCompleteStory,
 }) => {
   const isYounger = child.grade <= 3;
   const isGirlAvatar =
@@ -39,7 +44,8 @@ export const LessonMap: React.FC<LessonMapProps> = ({
     child.themeStyle === 'princess';
   const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
 
-  // Interactive Magic Flashcards State
+  // Interactive Magic Flashcards & Story Mode State
+  const [showStoryMode, setShowStoryMode] = useState(false);
   const [showFlashcards, setShowFlashcards] = useState(false);
   const [cardIdx, setCardIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -134,6 +140,77 @@ export const LessonMap: React.FC<LessonMapProps> = ({
           )}
         </div>
       </div>
+
+      {/* Interactive Story & Concept Simplifier Hero Banner ("Learn First -> Then Play!") */}
+      <section
+        className={`rounded-3xl border-2 p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 ${
+          isGirlAvatar
+            ? 'bg-gradient-to-l from-pink-50 via-purple-50/80 to-amber-50/70 border-pink-200'
+            : 'bg-gradient-to-l from-sky-50 via-indigo-50/60 to-amber-50/60 border-sky-200'
+        }`}
+      >
+        <div className="flex items-start gap-4">
+          <AvatarImage
+            src={COMPANION_IMAGE}
+            alt="الرفيق نُور يشرح الدرس"
+            sizeClass="w-16 h-16 sm:w-20 sm:h-20"
+            className="rounded-2xl border border-white shadow-sm shrink-0"
+          />
+          <div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/90 border border-slate-200 text-[11px] font-extrabold text-purple-800 mb-1.5">
+              <Wand2 className="w-3.5 h-3.5 text-purple-600" />
+              <span>
+                {(child.exploredLessonIds || []).includes(lesson.id)
+                  ? 'تم استكشاف الشرح التفاعلي ✓'
+                  : 'الخطوة الأولى الموصى بها (+10 نجوم هدية)'}
+              </span>
+            </div>
+            <h2 className="font-display text-lg sm:text-xl font-extrabold text-slate-900">
+              افهم الدرس كقصة ممتعة قبل الاختبار! ✨
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-700 mt-1 leading-relaxed max-w-xl">
+              {lesson.storyHook ||
+                'شرائح تفاعلية مصوّرة بالصوت والأمثلة اليومية و«شفرات الحفظ الذكية» لتفهم كل نقطة في دقيقة واحدة بدون ملل.'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            playTapSound(soundEnabled);
+            stopSpeaking();
+            setShowStoryMode(true);
+          }}
+          className={`w-full sm:w-auto min-h-[50px] px-6 py-3 rounded-2xl text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 shadow-sm transition-all cursor-pointer ${
+            isGirlAvatar
+              ? 'bg-gradient-to-l from-purple-600 to-pink-600 hover:opacity-95'
+              : 'bg-sky-600 hover:bg-sky-700'
+          }`}
+        >
+          <Wand2 className="w-4 h-4" />
+          <span>ابدأ رحلة الفهم السريع</span>
+        </button>
+      </section>
+
+      {showStoryMode && (
+        <InteractiveLessonStory
+          child={child}
+          lesson={lesson}
+          soundEnabled={soundEnabled}
+          alreadyExplored={(child.exploredLessonIds || []).includes(lesson.id)}
+          onCompleteStory={(bonusStars) => {
+            onCompleteStory?.(lesson.id, bonusStars);
+          }}
+          onStartFirstStage={() => {
+            setShowStoryMode(false);
+            if (lesson.stages[0]) {
+              onStartStage(lesson.stages[0].id);
+            }
+          }}
+          onClose={() => setShowStoryMode(false)}
+        />
+      )}
 
       {/* Interactive Magic Flashcards Play Mode */}
       {showFlashcards && activeCard && (
