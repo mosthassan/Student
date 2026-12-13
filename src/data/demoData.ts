@@ -36,13 +36,32 @@ export const AVATAR_OPTIONS: AvatarOption[] = [
 ];
 
 export const SUBJECT_LIST = [
+  'التربية الإسلامية',
+  'القرآن الكريم والتجويد',
   'العلوم',
   'اللغة العربية',
   'الرياضيات',
-  'التربية الإسلامية',
   'الدراسات الاجتماعية',
   'اللغة الإنجليزية',
 ] as const;
+
+export interface CuteSticker {
+  id: string;
+  emoji: string;
+  title: string;
+  bg: string;
+}
+
+export const CUTE_STICKERS: CuteSticker[] = [
+  { id: 'crown', emoji: '👑', title: 'تاج الأميرة الذكية', bg: 'bg-pink-50 border-pink-200' },
+  { id: 'butterfly', emoji: '🦋', title: 'فراشة التفوق', bg: 'bg-purple-50 border-purple-200' },
+  { id: 'flower', emoji: '🌸', title: 'زهرة الإبداع', bg: 'bg-rose-50 border-rose-200' },
+  { id: 'unicorn', emoji: '🦄', title: 'نجمة الخيال', bg: 'bg-fuchsia-50 border-fuchsia-200' },
+  { id: 'diamond', emoji: '💎', title: 'ماسة الإتقان', bg: 'bg-sky-50 border-sky-200' },
+  { id: 'rainbow', emoji: '🌈', title: 'قوس السعادة', bg: 'bg-amber-50 border-amber-200' },
+  { id: 'heart_star', emoji: '💖', title: 'قلب التميز', bg: 'bg-pink-50 border-pink-200' },
+  { id: 'trophy', emoji: '🏆', title: 'كأس البطولة', bg: 'bg-yellow-50 border-yellow-200' },
+];
 
 export const GRADE_LABELS: Record<GradeLevel, string> = {
   2: 'الصف الثاني الابتدائي',
@@ -433,6 +452,85 @@ export const DEMO_LESSONS: Lesson[] = [
       },
     ],
   },
+  {
+    id: 'demo_islamic_pillars',
+    title: 'مراجعة أركان الإسلام والوضوء وآداب المسلم',
+    subject: 'التربية الإسلامية',
+    grade: 3,
+    summary: 'مراجعة ممتعة وسريعة لأركان الإسلام الخمسة، وفرائض الوضوء، وأجمل الأخلاق والآداب الإسلامية اليومية قبل الامتحان.',
+    keyFacts: [
+      'بُني الإسلام على خمسة أركان: الشهادتان، إقام الصلاة، إيتاء الزكاة، صوم رمضان، وحج البيت.',
+      'الصلاة هي الركن الثاني من أركان الإسلام وعدد الصلوات المفروضة في اليوم والليلة 5 صلوات.',
+      'نبدأ الوضوء وأعمالنا دائماً بقول «بسم الله» ونختم الطعام والشراب بقول «الحمد لله».',
+      'الصدق والأمانة وبرّ الوالدين والابتسامة في وجه الآخرين من أحب الأخلاق في الإسلام.',
+    ],
+    createdAt: '2026-12-12T08:00:00.000Z',
+    isDemo: true,
+    stages: [
+      {
+        id: 'st_isl_1',
+        title: 'المحطة الأولى: أركان الإسلام والصلاة',
+        subtitle: 'تثبيت الأركان الخمسة والصلوات المفروضة',
+        questions: [
+          {
+            id: 'q_isl_1',
+            type: 'mcq',
+            prompt: 'كم عدد أركان الإسلام التي بُني عليها ديننا الحنيف؟',
+            rephrasedPrompt: 'على كم ركنٍ بُني الإسلام؟',
+            options: ['خمسة أركان', 'ثلاثة أركان', 'سبعة أركان', 'أربعة أركان'],
+            correctIndex: 0,
+            hint: 'تذكّر الحديث الشريف: «بُني الإسلام على خمس...».',
+            explanation: 'بارك الله فيكِ! بُني الإسلام على خمسة أركان عظيمة.',
+          },
+          {
+            id: 'q_isl_2',
+            type: 'fill_blank',
+            prompt: 'أكملي الحديث الشريف بالكلمة الصحيحة:',
+            rephrasedPrompt: 'ما الركن الثاني من أركان الإسلام بعد الشهادتين مباشرة؟',
+            sentenceWithBlank: 'الركن الثاني من أركان الإسلام بعد الشهادتين هو إقام ___.',
+            correctWord: 'الصلاة',
+            wordBank: ['الصلاة', 'السفر', 'التجارة', 'القراءة'],
+            hint: 'نؤديها خمس مرات في اليوم والليلة تقرباً لله.',
+            explanation: 'ممتازة! إقام الصلاة هو الركن الثاني وعمود الدين.',
+          },
+          {
+            id: 'q_isl_3',
+            type: 'true_false_fix',
+            prompt: 'يصوم المسلمون شهر رمضان المبارك كل عام وهو من أركان الإسلام.',
+            rephrasedPrompt: 'هل صوم شهر رمضان ركن من أركان الإسلام الخمسة؟',
+            isTrue: true,
+            correctedStatement: 'صوم شهر رمضان هو الركن الرابع من أركان الإسلام الخمسة.',
+            hint: 'تذكّري شهر الصيام والقرآن الكريم.',
+            explanation: 'أحسنتِ! صوم رمضان ركن عظيم من أركان الإسلام.',
+          },
+          {
+            id: 'q_isl_4',
+            type: 'matching',
+            prompt: 'صِلي كل عبادة بمعناها الصحيح:',
+            rephrasedPrompt: 'طابقي بين كل ركن من أركان الإسلام ووصفه:',
+            pairs: [
+              { left: 'إقام الصلاة', right: '5 صلوات في اليوم والليلة' },
+              { left: 'إيتاء الزكاة', right: 'مساعدة الفقراء والمحتاجين من المال' },
+              { left: 'صوم رمضان', right: 'الإمساك عن المفطرات من الفجر للمغرب' },
+            ],
+            hint: 'الزكاة فيها عطاء ومساعدة للفقراء.',
+            explanation: 'رائعة جداً! إتقان جميل لمعاني أركان الإسلام.',
+          },
+          {
+            id: 'q_isl_5',
+            type: 'story',
+            storyContext: 'سمعت مريم أذان العصر وهي تلعب بألوانها، فتركت التلوين فوراً وذهبت لتتوضأ استعداداً للصلاة.',
+            prompt: 'ماذا تقول مريم في بداية وضوئها؟',
+            rephrasedPrompt: 'بماذا يبدأ المسلم الوضوء؟',
+            options: ['بسم الله', 'تصبحون على خير', 'مع السلامة', 'شكراً لكم'],
+            correctIndex: 0,
+            hint: 'نقولها دائماً في بداية كل عمل طيب كالأكل والوضوء.',
+            explanation: 'بطلة! نبدأ الوضوء بقول «بسم الله» اتباعاً لسنة نبينا ﷺ.',
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 export function createInitialAppState(): AppState {
@@ -455,6 +553,8 @@ export function createInitialAppState(): AppState {
         completedStages: {},
         weaknesses: {},
         badges: ['بداية موفقة'],
+        stickers: ['crown', 'flower'],
+        themeStyle: 'princess',
       },
       {
         id: 'child_youssef',

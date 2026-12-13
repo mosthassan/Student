@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Gift,
   HelpCircle,
   Lightbulb,
   RefreshCw,
@@ -14,10 +15,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { ChildProfile, Lesson, Question, Stage } from '../types';
-import { COMPANION_IMAGE } from '../data/demoData';
+import { COMPANION_IMAGE, CUTE_STICKERS } from '../data/demoData';
 import {
   playCorrectSound,
   playGentleWrongSound,
+  playSparkleSound,
   playStageCompleteSound,
   playTapSound,
   speakArabic,
@@ -50,7 +52,9 @@ interface QuizEngineProps {
     fixedCount: number;
     stageId?: string;
     lessonId?: string;
+    unlockedStickerId?: string;
   }) => void;
+  onUnlockMysteryBonus?: (bonusStars: number, stickerId?: string) => void;
   onExit: () => void;
   onOpenRewards: () => void;
   stageRef?: { lesson: Lesson; stage: Stage };
@@ -80,8 +84,13 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
   onExit,
   onOpenRewards,
   stageRef,
+  onUnlockMysteryBonus,
 }) => {
   const isYounger = child.grade <= 3;
+  const isGirlAvatar =
+    child.avatarId === 'scientist_girl' ||
+    child.avatarId === 'artist_girl' ||
+    child.themeStyle === 'princess';
 
   const [queue, setQueue] = useState<QuizQuestionItem[]>(() =>
     items.map((it) => ({ ...it, isRetry: mode === 'fixation' })),
@@ -115,6 +124,12 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
   const [fixedCount, setFixedCount] = useState(0);
   const [finished, setFinished] = useState(false);
   const [secondsOnQuestion, setSecondsOnQuestion] = useState(0);
+  const [mysteryOpened, setMysteryOpened] = useState(false);
+  const [mysteryReward, setMysteryReward] = useState<{
+    emoji: string;
+    title: string;
+    bonusStars: number;
+  } | null>(null);
 
   const initialCountRef = useRef(items.length);
   const hasCalledFinishRef = useRef(false);
@@ -355,22 +370,42 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
         ? 100
         : Math.round((firstTryCorrect / Math.max(1, initialCountRef.current)) * 100);
 
+    const handleOpenMysteryBox = () => {
+      if (mysteryOpened) return;
+      playSparkleSound(soundEnabled);
+      setMysteryOpened(true);
+
+      const owned = new Set(child.stickers || []);
+      const unowned = CUTE_STICKERS.filter((s) => !owned.has(s.id));
+      const pool = unowned.length > 0 ? unowned : CUTE_STICKERS;
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+      const bonusStars = 5;
+
+      setMysteryReward({
+        emoji: chosen.emoji,
+        title: unowned.length > 0 ? `ملصق جديد: ${chosen.title}` : `هدية نجوم إضافية (${chosen.title})`,
+        bonusStars,
+      });
+      setStarsEarned((prev) => prev + bonusStars);
+      onUnlockMysteryBonus?.(bonusStars, chosen.id);
+    };
+
     return (
-      <div className="min-h-screen bg-[#F7FAFC] flex items-center justify-center p-4 sm:p-6">
-        <ConfettiCanvas active />
-        <div className="w-full max-w-xl rounded-3xl bg-white border border-slate-200 p-6 sm:p-8 text-center">
+      <div className="min-h-screen bg-gradient-to-b from-pink-50/50 via-[#F7FAFC] to-purple-50/40 flex items-center justify-center p-4 sm:p-6">
+        <ConfettiCanvas active variant={isGirlAvatar ? 'princess' : 'classic'} />
+        <div className="w-full max-w-xl rounded-3xl bg-white border border-pink-200/80 p-6 sm:p-8 text-center shadow-sm">
           <AvatarImage
             src={COMPANION_IMAGE}
             alt="الرفيق نُور يحتفل معك"
             sizeClass="w-28 h-28 mx-auto mb-5"
-            className="border border-amber-200"
+            className="border border-pink-200"
           />
 
-          <p className="text-sm font-bold text-emerald-700">
-            {mode === 'fixation' ? 'أُغلقت مهمة صندوق التثبيت بنجاح!' : 'أنهيت المحطة بالكامل!'}
+          <p className="text-sm font-bold text-pink-700">
+            {mode === 'fixation' ? 'أُغلقت مهمة صندوق التثبيت بنجاح! ✨' : 'أنهيت المحطة بالكامل! 🌸'}
           </p>
           <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 mt-1">
-            أحسنت يا {child.name}!
+            {isGirlAvatar ? `أحسنتِ يا أميرة التفوق ${child.name}! 👑` : `أحسنت يا ${child.name}!`}
           </h1>
           <p className="text-base text-slate-600 mt-2 leading-relaxed">
             {accuracy >= 90
@@ -378,7 +413,44 @@ export const QuizEngine: React.FC<QuizEngineProps> = ({
               : 'مجهود رائع! كل سؤال أعدناه في صندوق التثبيت أصبح الآن محفوظاً بقوة في ذاكرتك.'}
           </p>
 
-          <div className="grid grid-cols-3 gap-3 my-6 py-4 border-y border-slate-100">
+          {/* Interactive Mystery Gift Box Mini-Game */}
+          <div className="my-5">
+            {!mysteryOpened ? (
+              <button
+                type="button"
+                onClick={handleOpenMysteryBox}
+                className="w-full rounded-2xl border-2 border-dashed border-pink-300 bg-gradient-to-l from-pink-50 via-purple-50 to-amber-50 p-4 flex items-center justify-center gap-3 hover:border-pink-500 hover:scale-[1.01] transition-all cursor-pointer group"
+              >
+                <span className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-500 to-purple-600 text-white flex items-center justify-center shadow-sm group-hover:rotate-6 transition-transform">
+                  <Gift className="w-6 h-6" />
+                </span>
+                <div className="text-right">
+                  <p className="font-display font-extrabold text-base text-pink-950">
+                    🎁 افتحي صندوق المفاجآت السحري!
+                  </p>
+                  <p className="text-xs text-pink-800/80">
+                    اضغطي هنا للحصول على ملصق لطيف + 5 نجوم هدية
+                  </p>
+                </div>
+              </button>
+            ) : (
+              mysteryReward && (
+                <div className="rounded-2xl bg-gradient-to-l from-amber-50 via-pink-50 to-purple-50 border border-amber-200 p-4 flex items-center justify-center gap-3">
+                  <span className="text-4xl">{mysteryReward.emoji}</span>
+                  <div className="text-right">
+                    <p className="font-display font-extrabold text-sm sm:text-base text-slate-900">
+                      مبروك! {mysteryReward.title}
+                    </p>
+                    <p className="text-xs font-bold text-amber-700">
+                      + {mysteryReward.bonusStars} نجوم إضافية إلى رصيدكِ!
+                    </p>
+                  </div>
+                </div>
+              )
+            )}
+          </div>
+
+          <div className="grid grid-cols-3 gap-3 my-5 py-4 border-y border-slate-100">
             <div>
               <div className="flex items-center justify-center gap-1 font-display text-2xl font-extrabold text-amber-600 tabular-nums">
                 <Star className="w-5 h-5 fill-amber-400 text-amber-500" />

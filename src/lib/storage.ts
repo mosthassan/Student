@@ -1,4 +1,4 @@
-import { createInitialAppState } from '../data/demoData';
+import { createInitialAppState, DEMO_LESSONS } from '../data/demoData';
 import type { AppState } from '../types';
 
 const LS_KEY = 'shatir_exam_pwa_state_v1';
@@ -69,9 +69,12 @@ export function loadInitialStateSync(): AppState {
     if (raw) {
       const parsed = JSON.parse(raw) as AppState;
       if (parsed && Array.isArray(parsed.children) && Array.isArray(parsed.lessons)) {
+        const existingIds = new Set(parsed.lessons.map((l) => l.id));
+        const missingDemoLessons = DEMO_LESSONS.filter((d) => !existingIds.has(d.id));
         return {
           ...createInitialAppState(),
           ...parsed,
+          lessons: [...parsed.lessons, ...missingDemoLessons],
         };
       }
     }

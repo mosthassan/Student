@@ -8,3 +8,4 @@ coverage/
 .env*
 !.env.example
 .shatir-admin-config.json
+.shatir-shared-lessons.json

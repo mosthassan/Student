@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { getGlobalAiConfig } from './api/_globalConfig.ts';
 import { handleAdminConfig } from './api/admin-config.ts';
 import { handleGenerateLesson } from './api/generate-lesson.ts';
+import { handleSharedLessons } from './api/shared-lessons.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,6 +25,14 @@ app.get('/api/health', async (_req, res) => {
 
 app.post('/api/admin-config', async (req, res) => {
   await handleAdminConfig(req, res);
+});
+
+app.get('/api/shared-lessons', async (req, res) => {
+  await handleSharedLessons(req, res);
+});
+
+app.post('/api/shared-lessons', async (req, res) => {
+  await handleSharedLessons(req, res);
 });
 
 app.post('/api/generate-lesson', async (req, res) => {

@@ -82,6 +82,17 @@ export function playRewardSound(enabled: boolean) {
   playTone(ctx, 1174.66, 0.09, 0.3, 'triangle', 0.14);
 }
 
+export function playSparkleSound(enabled: boolean) {
+  if (!enabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  // Magical fairy harp glissando loved by kids
+  const sparkleNotes = [659.25, 783.99, 987.77, 1318.51, 1567.98];
+  sparkleNotes.forEach((freq, i) => {
+    playTone(ctx, freq, i * 0.055, 0.24, 'sine', 0.11);
+  });
+}
+
 // Arabic Text-to-Speech (Web Speech API)
 export function isSpeechSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;

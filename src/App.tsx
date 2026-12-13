@@ -74,6 +74,42 @@ export default function App() {
     persistState(state);
   }, [state]);
 
+  // Sync shared custom lessons with server (/api/shared-lessons) so lessons added on parent's phone appear on kids' tablets
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/shared-lessons')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; lessons?: Lesson[] } | null) => {
+        if (!active || !data?.ok || !Array.isArray(data.lessons)) return;
+        const remoteLessons = data.lessons;
+        setState((prev) => {
+          const existingIds = new Set(prev.lessons.map((l) => l.id));
+          const missingFromLocal = remoteLessons.filter((rl) => !existingIds.has(rl.id));
+          const localCustom = prev.lessons.filter((l) => !l.isDemo);
+          const remoteIds = new Set(remoteLessons.map((rl) => rl.id));
+          const missingFromRemote = localCustom.filter((lc) => !remoteIds.has(lc.id));
+
+          if (missingFromRemote.length > 0) {
+            void fetch('/api/shared-lessons', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'sync_bulk', lessons: missingFromRemote }),
+            }).catch(() => {});
+          }
+
+          if (missingFromLocal.length === 0) return prev;
+          return {
+            ...prev,
+            lessons: [...missingFromLocal, ...prev.lessons],
+          };
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const activeChild: ChildProfile | null = useMemo(
     () => state.children.find((c) => c.id === state.activeChildId) || null,
     [state.children, state.activeChildId],
@@ -317,15 +353,25 @@ export default function App() {
           state={state}
           onExit={() => setView(activeChild ? 'child_home' : 'profiles')}
           onOpenAdmin={() => setView('admin')}
-          onAddLesson={(lesson) =>
-            setState((prev) => ({ ...prev, lessons: [lesson, ...prev.lessons] }))
-          }
-          onDeleteLesson={(lessonId) =>
+          onAddLesson={(lesson) => {
+            setState((prev) => ({ ...prev, lessons: [lesson, ...prev.lessons] }));
+            void fetch('/api/shared-lessons', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'upsert', lesson }),
+            }).catch(() => {});
+          }}
+          onDeleteLesson={(lessonId) => {
             setState((prev) => ({
               ...prev,
               lessons: prev.lessons.filter((l) => l.id !== lessonId),
-            }))
-          }
+            }));
+            void fetch('/api/shared-lessons', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'delete', lessonId }),
+            }).catch(() => {});
+          }}
           onAddReward={(rewardData: Omit<RewardItem, 'id' | 'active'>) =>
             setState((prev) => ({
               ...prev,
@@ -421,6 +467,18 @@ export default function App() {
           }
           onQuestionAttempt={handleQuestionAttempt}
           onFinishSession={handleFinishSession}
+          onUnlockMysteryBonus={(bonusStars, stickerId) => {
+            updateChild(activeChild.id, (c) => {
+              const nextStickers = new Set(c.stickers || []);
+              if (stickerId) nextStickers.add(stickerId);
+              return {
+                ...c,
+                stars: c.stars + bonusStars,
+                lifetimeStars: c.lifetimeStars + bonusStars,
+                stickers: Array.from(nextStickers),
+              };
+            });
+          }}
           onExit={() => setView('lesson_map')}
           onOpenRewards={() => setView('rewards')}
           stageRef={{ lesson: selectedLesson, stage: selectedStage }}
@@ -599,6 +657,12 @@ export default function App() {
               playTapSound(state.soundEnabled);
               setView('rewards');
             }}
+            onUnlockAllLessons={() => {
+              setState((prev) => ({
+                ...prev,
+                lessons: prev.lessons.map((l) => ({ ...l, assignedChildIds: undefined })),
+              }));
+            }}
           />
         )}
 
@@ -606,6 +670,7 @@ export default function App() {
           <LessonMap
             child={activeChild}
             lesson={selectedLesson}
+            soundEnabled={state.soundEnabled}
             onBack={() => setView('child_home')}
             onStartStage={(stageId) => {
               playTapSound(state.soundEnabled);

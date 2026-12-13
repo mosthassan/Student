@@ -90,6 +90,8 @@ export interface ChildProfile {
   completedStages: Record<string, StageCompletion>;
   weaknesses: Record<string, WeaknessEntry>;
   badges: string[];
+  stickers?: string[];
+  themeStyle?: 'princess' | 'sky';
 }
 
 export interface RewardItem {

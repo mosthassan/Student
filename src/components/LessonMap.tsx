@@ -1,20 +1,26 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
   Play,
+  RotateCw,
+  Sparkles,
   Star,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import type { ChildProfile, Lesson } from '../types';
-import { GRADE_LABELS } from '../data/demoData';
-import { speakArabic, stopSpeaking } from '../lib/audio';
+import { GRADE_LABELS, getQuestionAnswerSummary } from '../data/demoData';
+import { playSparkleSound, playTapSound, speakArabic, stopSpeaking } from '../lib/audio';
 
 interface LessonMapProps {
   child: ChildProfile;
   lesson: Lesson;
+  soundEnabled?: boolean;
   onBack: () => void;
   onStartStage: (stageId: string) => void;
 }
@@ -22,11 +28,38 @@ interface LessonMapProps {
 export const LessonMap: React.FC<LessonMapProps> = ({
   child,
   lesson,
+  soundEnabled = true,
   onBack,
   onStartStage,
 }) => {
   const isYounger = child.grade <= 3;
+  const isGirlAvatar =
+    child.avatarId === 'scientist_girl' ||
+    child.avatarId === 'artist_girl' ||
+    child.themeStyle === 'princess';
   const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
+
+  // Interactive Magic Flashcards State
+  const [showFlashcards, setShowFlashcards] = useState(false);
+  const [cardIdx, setCardIdx] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [masteredCards, setMasteredCards] = useState<Record<number, boolean>>({});
+
+  const allCards = useMemo(() => {
+    const items: Array<{ question: string; answer: string; explanation: string }> = [];
+    for (const st of lesson.stages) {
+      for (const q of st.questions) {
+        items.push({
+          question: q.sentenceWithBlank
+            ? q.sentenceWithBlank.replace('___', '......')
+            : q.prompt,
+          answer: getQuestionAnswerSummary(q),
+          explanation: q.explanation,
+        });
+      }
+    }
+    return items;
+  }, [lesson]);
 
   const handleReadFact = (text: string, idx: number) => {
     if (speakingIdx === idx) {
@@ -39,6 +72,8 @@ export const LessonMap: React.FC<LessonMapProps> = ({
       onEnd: () => setSpeakingIdx(null),
     });
   };
+
+  const activeCard = allCards[cardIdx];
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
@@ -56,26 +91,167 @@ export const LessonMap: React.FC<LessonMapProps> = ({
           <span>العودة إلى دروسي</span>
         </button>
 
-        <div className="mt-3">
-          <p className="text-sm font-bold text-sky-700">
-            {lesson.subject} · {GRADE_LABELS[lesson.grade]}
-          </p>
-          <h1
-            className={`font-display font-extrabold text-slate-900 mt-1 ${
-              isYounger ? 'text-2xl sm:text-4xl' : 'text-2xl sm:text-3xl'
-            }`}
-          >
-            {lesson.title}
-          </h1>
-          <p
-            className={`text-slate-600 mt-2 leading-relaxed ${
-              isYounger ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
-            }`}
-          >
-            {lesson.summary}
-          </p>
+        <div className="mt-3 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p className={`text-sm font-bold ${isGirlAvatar ? 'text-pink-700' : 'text-sky-700'}`}>
+              {lesson.subject} · {GRADE_LABELS[lesson.grade]}
+            </p>
+            <h1
+              className={`font-display font-extrabold text-slate-900 mt-1 ${
+                isYounger ? 'text-2xl sm:text-4xl' : 'text-2xl sm:text-3xl'
+              }`}
+            >
+              {lesson.title}
+            </h1>
+            <p
+              className={`text-slate-600 mt-2 leading-relaxed ${
+                isYounger ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
+              }`}
+            >
+              {lesson.summary}
+            </p>
+          </div>
+
+          {allCards.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound(soundEnabled);
+                setShowFlashcards((v) => !v);
+                setFlipped(false);
+              }}
+              className={`min-h-[46px] px-4 py-2.5 rounded-2xl font-bold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                showFlashcards
+                  ? 'bg-slate-900 text-white'
+                  : isGirlAvatar
+                    ? 'bg-gradient-to-l from-pink-500 to-purple-500 text-white shadow-sm hover:opacity-95'
+                    : 'bg-amber-500 text-white hover:bg-amber-600'
+              }`}
+            >
+              <Layers className="w-4 h-4" />
+              <span>{showFlashcards ? 'إغلاق البطاقات السحرية' : `البطاقات السحرية (${allCards.length}) ✨`}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Interactive Magic Flashcards Play Mode */}
+      {showFlashcards && activeCard && (
+        <section
+          aria-label="البطاقات السحرية للمراجعة"
+          className="rounded-3xl bg-gradient-to-br from-pink-50 via-purple-50/70 to-amber-50/60 border border-pink-200 p-5 sm:p-7 space-y-5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-pink-600" />
+              <h2 className="font-display text-lg font-extrabold text-slate-900">
+                لعبة البطاقة السحرية — اضغطي لتكشفي الإجابة!
+              </h2>
+            </div>
+            <span className="text-xs font-bold text-pink-800 bg-white px-3 py-1 rounded-full border border-pink-200 tabular-nums">
+              {cardIdx + 1} / {allCards.length}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound(soundEnabled);
+              setFlipped((f) => !f);
+            }}
+            className={`w-full min-h-[210px] rounded-3xl border-2 p-6 sm:p-8 text-center flex flex-col items-center justify-center gap-4 transition-all cursor-pointer shadow-sm ${
+              flipped
+                ? 'bg-emerald-50 border-emerald-400 text-emerald-950'
+                : 'bg-white border-pink-300 text-slate-900 hover:border-pink-400'
+            }`}
+          >
+            <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-white/90 border border-slate-200 text-slate-600">
+              {flipped ? 'الإجابة الصحيحة ✨' : 'السؤال ❓'}
+            </span>
+
+            <p
+              className={`font-display font-extrabold leading-snug max-w-2xl ${
+                isYounger ? 'text-xl sm:text-2xl' : 'text-lg sm:text-xl'
+              }`}
+            >
+              {flipped ? activeCard.answer : activeCard.question}
+            </p>
+
+            {flipped && activeCard.explanation && (
+              <p className="text-sm text-emerald-800 max-w-xl leading-relaxed">
+                {activeCard.explanation}
+              </p>
+            )}
+
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 mt-1">
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>{flipped ? 'اضغطي للعودة للسؤال' : 'اضغطي لقلب البطاقة'}</span>
+            </span>
+          </button>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setFlipped(false);
+                  setCardIdx((i) => (i - 1 + allCards.length) % allCards.length);
+                }}
+                className="min-h-[42px] px-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs sm:text-sm font-bold inline-flex items-center gap-1 hover:bg-slate-50 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+                <span>السابقة</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setFlipped(false);
+                  setCardIdx((i) => (i + 1) % allCards.length);
+                }}
+                className="min-h-[42px] px-3.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs sm:text-sm font-bold inline-flex items-center gap-1 hover:bg-slate-50 cursor-pointer"
+              >
+                <span>التالية</span>
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  handleReadFact(
+                    flipped ? activeCard.answer : activeCard.question,
+                    900 + cardIdx,
+                  )
+                }
+                className="min-h-[42px] px-3.5 rounded-xl bg-white border border-pink-200 text-pink-700 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 hover:bg-pink-50 cursor-pointer"
+              >
+                <Volume2 className="w-4 h-4" />
+                <span>اسمعي</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playSparkleSound(soundEnabled);
+                  setMasteredCards((prev) => ({ ...prev, [cardIdx]: true }));
+                  setFlipped(false);
+                  setCardIdx((i) => (i + 1) % allCards.length);
+                }}
+                className={`min-h-[42px] px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  masteredCards[cardIdx]
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-pink-600 hover:bg-pink-700 text-white'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>حفظتها! 🌟</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Quick 30-Second Key Facts Flashcards */}
       {lesson.keyFacts.length > 0 && (
@@ -147,7 +323,7 @@ export const LessonMap: React.FC<LessonMapProps> = ({
       {/* Micro-Learning Stages Path */}
       <section aria-label="محطات الدرس">
         <h2 className="font-display text-xl font-bold text-slate-900 mb-4">
-          محطات المراجعة القصيرة
+          محطات اللعب والتحدي القصيرة
         </h2>
 
         <div className="space-y-4">
@@ -167,7 +343,9 @@ export const LessonMap: React.FC<LessonMapProps> = ({
                         ? 'bg-emerald-600 text-white'
                         : completion
                           ? 'bg-amber-500 text-white'
-                          : 'bg-sky-600 text-white'
+                          : isGirlAvatar
+                            ? 'bg-gradient-to-br from-pink-500 to-purple-500 text-white'
+                            : 'bg-sky-600 text-white'
                     }`}
                   >
                     {mastered ? <CheckCircle2 className="w-6 h-6" /> : index + 1}
@@ -182,7 +360,7 @@ export const LessonMap: React.FC<LessonMapProps> = ({
                     </h3>
                     <p className="text-sm text-slate-600 mt-0.5">{stage.subtitle}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-500 tabular-nums">
-                      <span>{stage.questions.length} أسئلة متنوعة</span>
+                      <span>{stage.questions.length} أسئلة ممتعة</span>
                       <span aria-hidden="true">·</span>
                       <span>2–3 دقائق فقط</span>
                       {completion && (
@@ -208,10 +386,14 @@ export const LessonMap: React.FC<LessonMapProps> = ({
                     stopSpeaking();
                     onStartStage(stage.id);
                   }}
-                  className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-sky-600 text-white font-bold text-sm sm:text-base hover:bg-sky-700 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                  className={`w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl text-white font-bold text-sm sm:text-base transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+                    isGirlAvatar
+                      ? 'bg-gradient-to-l from-pink-500 to-purple-600 hover:opacity-95'
+                      : 'bg-sky-600 hover:bg-sky-700'
+                  }`}
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  <span>{completion ? 'أعد الجولة للتثبيت' : 'ابدأ المحطة'}</span>
+                  <span>{completion ? 'أعد اللعب للتثبيت' : 'ابدأ المحطة'}</span>
                 </button>
               </div>
             );

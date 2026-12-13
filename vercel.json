@@ -5,6 +5,9 @@
     },
     "api/admin-config.ts": {
       "maxDuration": 30
+    },
+    "api/shared-lessons.ts": {
+      "maxDuration": 15
     }
   },
   "rewrites": [
